@@ -212,6 +212,26 @@ const NATIVE60_ITEMS: &[Item] = &[
         Kind::Toggle,
         "0",
     ),
+    item(
+        "VICTORY_NATIVE60_AMBIENT_BYPASS",
+        Text("Host ambient bypass", "Ortam ışığı modu"),
+        Text(
+            "Experimental performance profile restricts host ambient to interiors.",
+            "Deneysel performans profili host ortam ışığını iç mekânlarla sınırlar.",
+        ),
+        Kind::Text,
+        "interior",
+    ),
+    item(
+        "VICTORY_NATIVE60_TERRAIN_GLINTS_LITE",
+        Text("Terrain glints lite", "Hafif arazi parıltısı"),
+        Text(
+            "Reduced-cost terrain glints pass.",
+            "Düşük maliyetli arazi parıltısı geçişi.",
+        ),
+        Kind::Toggle,
+        "1",
+    ),
 ];
 const SKY_FILL_ITEMS: &[Item] = &[item(
     "VICTORY_NATIVE60_EXTERIOR_SKY_FILL",
@@ -667,7 +687,7 @@ impl Default for Saved {
             language: Language::default(),
             game_directory: None,
             runner: Runner::Player,
-            profile: Profile::Native1440p60,
+            profile: Profile::Default,
             overrides: BTreeMap::new(),
         }
     }
@@ -1770,6 +1790,14 @@ impl App {
                     });
             });
             ui.label(egui::RichText::new(self.saved.profile.description(lang)).color(theme::MUTED));
+            if let Some(warning) = self.saved.profile.warning(lang) {
+                ui.add_space(4.0);
+                ui.label(
+                    egui::RichText::new(warning)
+                        .color(theme::AMBER)
+                        .small(),
+                );
+            }
             ui.separator();
             self.game_folder_ui(ui, frame);
         });
@@ -2166,7 +2194,7 @@ mod tests {
     fn fresh_and_legacy_settings_choose_their_expected_profiles() {
         let fresh = Saved::default();
         assert_eq!(fresh.runner, Runner::Player);
-        assert_eq!(fresh.profile, Profile::Native1440p60);
+        assert_eq!(fresh.profile, Profile::Default);
 
         let legacy: Saved =
             serde_json::from_str(r#"{"runner":"WaterCandidate","overrides":{}}"#).unwrap();
@@ -2177,5 +2205,15 @@ mod tests {
             serde_json::from_str(r#"{"runner":"Player","profile":"Default"}"#).unwrap();
         assert_eq!(explicit.runner, Runner::Player);
         assert_eq!(explicit.profile, Profile::Default);
+
+        let legacy_native: Saved =
+            serde_json::from_str(r#"{"runner":"Player","profile":"Native1440p60"}"#).unwrap();
+        assert_eq!(legacy_native.profile, Profile::Native1440p60);
+
+        let alias_experimental: Saved = serde_json::from_str(
+            r#"{"runner":"Player","profile":"PerformanceExperimental"}"#,
+        )
+        .unwrap();
+        assert_eq!(alias_experimental.profile, Profile::Native1440p60);
     }
 }
