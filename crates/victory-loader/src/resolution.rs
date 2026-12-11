@@ -274,11 +274,94 @@ pub const RT_ALIAS_POOL: Site = Site {
     bytes: &[0xbe, 0x60, 0x2c, 0x00, 0x00], // mov esi, 0x2c60
 };
 
-/// What goes at [`RT_ALIAS_POOL`] for `pages` (64 KiB pages; max `0x4000` = 1024 MiB).
+/// What goes at [`RT_ALIAS_POOL`] for `pages` (64 KiB pages; max `0x4000` = 1024 MiB
+/// without redirecting [`RT_ALIAS_ARRAY_PTR_RVA`]).
 pub fn rt_alias_pool_code(pages: u32) -> Vec<u8> {
     let mut c = vec![0xbe];
     c.extend(pages.min(0x4000).to_le_bytes());
     c
+}
+
+/// What goes at [`RT_ALIAS_POOL`] after redirecting [`RT_ALIAS_ARRAY_PTR_RVA`]
+/// to a larger backing slice (up to `0x8000` pages = 2,048 MiB).
+fn rt_alias_pool_expanded_code(pages: u32) -> Vec<u8> {
+    let mut c = vec![0xbe];
+    c.extend(pages.min(0x8000).to_le_bytes());
+    c
+}
+
+/// `.bss` offset of `DAT_1475eaee0[16384]`, the static 64 KiB physical-page
+/// array backing the transient render-target alias pool. When redirected to a
+/// larger heap slice, its first 8 bytes hold the slice pointer and the four
+/// `lea reg, [0x75eaee0]` sites below become `mov reg, [0x75eaee0]`.
+const RT_ALIAS_ARRAY_PTR_RVA: usize = 0x75eaee0;
+const RT_ALIAS_EXPANDED_PAGES: u32 = 0x6000; // 1,536 MiB (24,576 × 64 KiB pages)
+
+const RT_ALIAS_ARRAY_ALLOC: Site = Site {
+    at: 0x5eb278d,
+    what: "render-target alias page array (alloc)",
+    bytes: &[0x4c, 0x8d, 0x05, 0x4c, 0x87, 0x73, 0x01], // lea r8, [0x75eaee0]
+};
+const RT_ALIAS_ARRAY_LOAD1: Site = Site {
+    at: 0x2473fa1,
+    what: "render-target alias page array (map loop init)",
+    bytes: &[0x4c, 0x8d, 0x1d, 0x38, 0x6f, 0x17, 0x05], // lea r11, [0x75eaee0]
+};
+const RT_ALIAS_ARRAY_LOAD2: Site = Site {
+    at: 0x2474079,
+    what: "render-target alias page array (map loop reload)",
+    bytes: &[0x4c, 0x8d, 0x1d, 0x60, 0x6e, 0x17, 0x05], // lea r11, [0x75eaee0]
+};
+const RT_ALIAS_ARRAY_LOAD3: Site = Site {
+    at: 0x24740ec,
+    what: "render-target alias page array (map loop tail)",
+    bytes: &[0x4c, 0x8d, 0x1d, 0xed, 0x6d, 0x17, 0x05], // lea r11, [0x75eaee0]
+};
+
+fn lea_to_mov_code(site: &Site) -> Vec<u8> {
+    let mut c = site.bytes.to_vec();
+    c[1] = 0x8b; // 4c 8d ... (lea) -> 4c 8b ... (mov)
+    c
+}
+
+/// Stock Series X internal render pixel count (`2560x1440`, 2/3 of 4K).
+const STOCK_INTERNAL_PIXELS: u64 = 2560 * 1440;
+const NATIVE_4K_PIXELS: u64 = 3840 * 2160;
+const SERIES_X_HEAP2_STOCK_BYTES: u64 = 0x8970_0000; // 2,199 MiB
+
+/// `+0x61862b8` inside the Series X heap-size table (`+0x61862a0`, loaded solely
+/// by `+0x1e1cedb` into `0x71bf9c0` for Heap 2 / Write-Combined GPU resources):
+/// `0x0000000089700000` (2,199 MiB). Sized for Series X's stock 1440p internal
+/// resolution; Native 4K (`3840x2160` at `1.0` scale, 2.25× pixels) exhausts
+/// Heap 2 during startup and hits the OOM `int3` at `+0x2219650`.
+pub const HEAP2_SIZE: Site = Site {
+    at: 0x61862b8,
+    what: "Series X Heap 2 (GPU resource pool) size",
+    bytes: &SERIES_X_HEAP2_STOCK_BYTES.to_le_bytes(),
+};
+
+/// What goes at [`HEAP2_SIZE`] for `bytes` (2 MiB aligned).
+pub fn heap2_size_code(bytes: u64) -> Vec<u8> {
+    bytes.to_le_bytes().to_vec()
+}
+
+/// Computes an enlarged Series X Heap 2 size (2 MiB aligned, `< 4 GiB`) when
+/// internal render pixels exceed stock 1440p (`2560x1440`), such as Native 4K
+/// (`3840x2160` at `1.0` scale). Returns `None` at or below 1440p internal.
+pub fn heap2_bytes_for_render(output: Option<(u32, u32)>, render_scale: Option<f32>) -> Option<u64> {
+    let (w, h) = output.unwrap_or((3840, 2160));
+    let scale = render_scale.unwrap_or(2.0 / 3.0);
+    let render_pixels =
+        ((f64::from(w) * f64::from(scale)) * (f64::from(h) * f64::from(scale))).round() as u64;
+    if render_pixels <= STOCK_INTERNAL_PIXELS + (STOCK_INTERNAL_PIXELS / 100) {
+        return None;
+    }
+    let excess = render_pixels - STOCK_INTERNAL_PIXELS;
+    let four_k_excess = NATIVE_4K_PIXELS - STOCK_INTERNAL_PIXELS;
+    let raw_extra = (u128::from(excess) * (1536u128 << 20)) / u128::from(four_k_excess);
+    let align_2m = 2u64 << 20;
+    let extra = ((raw_extra as u64).div_ceil(align_2m) * align_2m).clamp(512 << 20, 1792 << 20);
+    Some((SERIES_X_HEAP2_STOCK_BYTES + extra).div_ceil(align_2m) * align_2m)
 }
 
 /// Slot 1 (`1664x936 @ 60 Hz`) of the title's built-in 5-entry display mode
@@ -953,6 +1036,7 @@ impl Applied {
 pub unsafe fn apply_asked(base: usize, size: usize, allow_upscaler_override: bool, own_interface: bool) -> Applied {
     let mut asked: Vec<(&Site, Vec<u8>, String)> = Vec::new();
     let mut patch_aspect = asked_ultrawide();
+    let mut rt_alias_grown = false;
     let output = asked_output();
     if let Some((w, h)) = output {
         asked.push((&OUTPUT, output_code(w, h), format!("{w}x{h}")));
@@ -971,6 +1055,7 @@ pub unsafe fn apply_asked(base: usize, size: usize, allow_upscaler_override: boo
             // to 1024 MiB (0x4000 pages, the exact size of DAT_1475eaee0[16384]) so >4K /
             // 5120-wide render targets do not hit the int3 overflow check at +0x2473e88.
             asked.push((&RT_ALIAS_POOL, rt_alias_pool_code(0x4000), format!("1024 MiB for {w}x{h}")));
+            rt_alias_grown = true;
         }
         if !KEPT_STOCK_MODES.contains(&(w, h)) && (w, h) != (1664, 936) {
             asked.push((&CUSTOM_MODE, custom_mode_code(w, h), format!("{w}x{h}")));
@@ -1039,6 +1124,58 @@ pub unsafe fn apply_asked(base: usize, size: usize, allow_upscaler_override: boo
     if let Some(s) = render_scale {
         asked.push((&OWN_SCALE, own_scale_code(s), format!("{s}")));
     }
+    if allow_upscaler_override
+        && let Some(heap2_bytes) = heap2_bytes_for_render(output, render_scale)
+    {
+        let (w, h) = output.unwrap_or((3840, 2160));
+        let scale = render_scale.unwrap_or(2.0 / 3.0);
+        asked.push((
+            &HEAP2_SIZE,
+            heap2_size_code(heap2_bytes),
+            format!("{} MiB for {w}x{h} @ {scale}", heap2_bytes >> 20),
+        ));
+        let alias_sites = [
+            &RT_ALIAS_ARRAY_ALLOC,
+            &RT_ALIAS_ARRAY_LOAD1,
+            &RT_ALIAS_ARRAY_LOAD2,
+            &RT_ALIAS_ARRAY_LOAD3,
+        ];
+        // SAFETY: caller guarantees the image of `size` bytes at `base` is mapped.
+        let alias_redirect_ok = RT_ALIAS_ARRAY_PTR_RVA + 8 <= size
+            && unsafe { alias_sites.iter().all(|s| matches(base, size, s) == Patched::Done) };
+        if alias_redirect_ok {
+            let backing = Box::leak(vec![0u64; RT_ALIAS_EXPANDED_PAGES as usize].into_boxed_slice());
+            let ptr_val = backing.as_mut_ptr() as u64;
+            // SAFETY: `RT_ALIAS_ARRAY_PTR_RVA + 8 <= size` in writable `.bss`, idle before entry.
+            unsafe {
+                std::ptr::write_unaligned((base + RT_ALIAS_ARRAY_PTR_RVA) as *mut u64, ptr_val);
+            }
+            for site in alias_sites {
+                asked.push((
+                    site,
+                    lea_to_mov_code(site),
+                    format!("{} MiB backing array", (u64::from(RT_ALIAS_EXPANDED_PAGES) << 16) >> 20),
+                ));
+            }
+            if rt_alias_grown {
+                asked.retain(|(s, _, _)| s.at != RT_ALIAS_POOL.at);
+            }
+            asked.push((
+                &RT_ALIAS_POOL,
+                rt_alias_pool_expanded_code(RT_ALIAS_EXPANDED_PAGES),
+                format!(
+                    "{} MiB for {w}x{h} @ {scale}",
+                    (u64::from(RT_ALIAS_EXPANDED_PAGES) << 16) >> 20
+                ),
+            ));
+        } else if !rt_alias_grown {
+            asked.push((
+                &RT_ALIAS_POOL,
+                rt_alias_pool_code(0x4000),
+                format!("1024 MiB for {w}x{h} @ {scale}"),
+            ));
+        }
+    }
     if allow_upscaler_override && let Some(s) = asked_ffx_scale() {
         asked.push((&FFX_SCALE, ffx_scale_code(s), format!("{s}")));
     }
@@ -1072,6 +1209,17 @@ pub unsafe fn apply_asked(base: usize, size: usize, allow_upscaler_override: boo
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn heap2_growth_only_triggers_above_1440p_internal() {
+        assert_eq!(heap2_bytes_for_render(Some((2560, 1440)), Some(1.0)), None);
+        assert_eq!(heap2_bytes_for_render(Some((3840, 2160)), None), None);
+        assert_eq!(heap2_bytes_for_render(Some((3840, 2160)), Some(0.667)), None);
+        let native_4k = heap2_bytes_for_render(Some((3840, 2160)), Some(1.0)).unwrap();
+        assert_eq!(native_4k, 3736 << 20);
+        assert_eq!(native_4k % (2 << 20), 0);
+        assert!(native_4k < (4u64 << 30));
+    }
 
     #[test]
     fn native_1440p_requires_output_full_scale_and_title_resolve() {
