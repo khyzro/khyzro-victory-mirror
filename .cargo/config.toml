@@ -1,0 +1,9 @@
+[alias]
+xtask = "run --quiet --package xtask --"
+
+# This PC's own CPU (Ryzen 9 7950X3D: AVX-512 and the rest), as vesper
+# suggests: boat facing the hallway 13.81 / 13.95 -> 14.12 FPS, p99 lower, the
+# window view the same (30.11). The exe then needs a CPU with the same
+# features. RUSTFLAGS in the environment takes the place of this.
+[build]
+rustflags = ["-C", "target-cpu=native"]
