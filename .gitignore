@@ -16,6 +16,10 @@ node_modules/
 .env
 .env.*
 /sync-git-mirror.ps1
+/Americas-Runtime.ps1
+/Americas-SeriesX.cmd
+/scripts/play.ps1
+/scripts/khyzro-env.ps1
 victory.toml
 ayarlar.json
 tuslar.txt

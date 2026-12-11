@@ -6,12 +6,12 @@ You need your own lawfully obtained game files. This source repository contains 
 
 ## Quick start
 
-1. If you have a packaged build, extract the whole package and open **Khyzro Launcher**. For a source checkout, follow [Build on Windows](#build-on-windows) and open `baslatici\target\release\khyzro-launcher.exe`.
+1. For a packaged build, extract the ZIP and open `Khyzro Launcher.exe`. Keep `victory.exe` beside it. For a source checkout, follow [Build on Windows](#build-on-windows).
 2. In the launcher, select the folder containing your own `game_scarlett_master.exe`. The launcher remembers this path.
 3. Keep **Native1440p60** selected and click **Play**. The first run may take longer while shaders and pipeline states compile. **Cache Warm** and **Full Warm** are available in the launcher.
 4. In the game, press **F1** for the settings overlay or **F3** for the performance HUD.
 
-The launcher saves settings in `baslatici\ayarlar.json` in a source checkout. A standalone checkout stores runtime data and cache under `%LOCALAPPDATA%\Khyzro\Victory` by default.
+The launcher stores its settings and logs under `%LOCALAPPDATA%\Khyzro\Launcher`. Runtime data and cache go under `%LOCALAPPDATA%\Khyzro\Victory` by default.
 
 ## Hardware compatibility
 
@@ -90,6 +90,8 @@ cargo build --release --locked -p victory
 cargo build --release --locked --manifest-path baslatici/Cargo.toml
 .\baslatici\target\release\khyzro-launcher.exe
 ```
+
+The source checkout includes loader test fixtures under `tests/`. The player ZIP contains the launcher, the runtime and the license.
 
 ## Credits
 

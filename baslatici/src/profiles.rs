@@ -36,18 +36,16 @@ impl Runner {
 
     pub(crate) fn path(self, root: &Path) -> PathBuf {
         match self {
-            Self::Player => {
-                let workspace = setup::runtime_workspace(root);
-                let player = workspace.join(r"target\player-runtime\victory.exe");
-                if workspace == root && !player.is_file() {
-                    return workspace.join(r"target\release\victory.exe");
-                }
-                player
-            }
-            Self::WaterCandidate => root.join(
-                r"preparation\backups\20261210-barrier-dependencies\o37-clamp-ambient-bvh\release-water-resolve\victory.exe",
+            Self::Player => setup::player_runtime(root),
+            Self::WaterCandidate if setup::is_local_installation(root) => root.join(
+                "preparation/backups/20261210-barrier-dependencies/o37-clamp-ambient-bvh/release-water-resolve/victory.exe",
             ),
+            Self::WaterCandidate => root.join("victory-water-candidate.exe"),
         }
+    }
+
+    pub(crate) fn available(self, root: &Path) -> bool {
+        self.path(root).is_file()
     }
 }
 
@@ -122,7 +120,7 @@ impl Profile {
         matches!(self, Self::Native1440pPerf | Self::Native1440p60)
     }
 
-    // Values enforced by Americas-Runtime.ps1, which remains the launch authority.
+    // Values enforced for the selected profile when the runtime starts.
     pub(crate) fn fixed(self, key: &str, runner: Runner) -> Option<&'static str> {
         match (self, env_keys::legacy(key)) {
             (Self::PerformanceTest, "VICTORY_RENDER_SCALE") => Some("0.75"),
@@ -180,9 +178,21 @@ mod tests {
         assert!(profile.supported_by(Runner::WaterCandidate));
         assert!(!Profile::Native1440pPerf.supported_by(Runner::Player));
         assert!(Profile::Native1440pPerf.supported_by(Runner::WaterCandidate));
-        assert_eq!(profile.default_value("VICTORY_LOD_SCALE", Runner::Player), Some("0.18"));
-        assert_eq!(profile.default_value("VICTORY_SMALL_CULL", Runner::Player), Some("10.0"));
-        assert_eq!(profile.default_value("VICTORY_LOD_SCALE", Runner::WaterCandidate), Some("0.25"));
-        assert_eq!(profile.default_value("VICTORY_SMALL_CULL", Runner::WaterCandidate), Some("6.0"));
+        assert_eq!(
+            profile.default_value("VICTORY_LOD_SCALE", Runner::Player),
+            Some("0.18")
+        );
+        assert_eq!(
+            profile.default_value("VICTORY_SMALL_CULL", Runner::Player),
+            Some("10.0")
+        );
+        assert_eq!(
+            profile.default_value("VICTORY_LOD_SCALE", Runner::WaterCandidate),
+            Some("0.25")
+        );
+        assert_eq!(
+            profile.default_value("VICTORY_SMALL_CULL", Runner::WaterCandidate),
+            Some("6.0")
+        );
     }
 }

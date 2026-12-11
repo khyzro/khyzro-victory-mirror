@@ -1,16 +1,9 @@
 //! Khyzro Launcher.
-//!
-//! Oyunu her zamanki zincirle açar (`Americas-SeriesX.cmd` >
-//! `Americas-Runtime.ps1`), yalnız kullanıcının değiştirdiği ayarları ortam
-//! değişkeni olarak verir. Değiştirilmeyen her ayar `Americas-Runtime.ps1`'deki
-//! (ya da `play.ps1`'deki) değeriyle gelir; başlatıcı o varsayılanları her
-//! açılışta dosyadan okuyup gösterir. Bir ayarın oyuna ulaşması için adının
-//! `Americas-Runtime.ps1`'in geçirdiği listede olması gerekir; olmayan bir ayar
-//! değiştirilirse kırmızı uyarı çıkar (o değişken oyuna hiç gitmez).
+//! Launches the selected runtime and prepares caches using the same settings.
 
 #![windows_subsystem = "windows"]
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::process::Child;
@@ -21,12 +14,15 @@ use serde::{Deserialize, Serialize};
 
 mod env_keys;
 mod i18n;
+mod launch;
+mod launch_defaults;
 mod profiles;
 mod setup;
 mod theme;
 mod warm;
 
 use i18n::{Language, Text};
+use launch::{Runtime, Session};
 use profiles::{Profile, Runner};
 
 /// Bir ayarın türü ve seçenekleri.
@@ -48,8 +44,7 @@ struct Item {
     label: Text,
     help: Text,
     kind: Kind,
-    /// `Americas-Runtime.ps1` ve `play.ps1` vermiyorsa oyunun kendi değeri
-    /// ne demek (gösterim için).
+    /// Display value when the runtime chooses its own default.
     fallback: &'static str,
     /// Değişince shader önbelleği yeniden dolar (ilk açılışlarda derleme).
     recompiles: bool,
@@ -573,7 +568,7 @@ fn experimental_items() -> Vec<Item> {
                 "Early submission preparation (R2)",
                 "Gönderim öncesi erken hazırlık (R2)",
             ),
-            Text("play.ps1 defaults to full.", "play.ps1 varsayılan 'full'."),
+            Text("Defaults to full preparation.", "Varsayılan tam hazırlık."),
             Kind::Choice(SUBMIT_PREP),
             "full",
         ),
@@ -653,115 +648,6 @@ impl Default for Saved {
             overrides: BTreeMap::new(),
         }
     }
-}
-
-/// `Americas-Runtime.ps1`'den okunanlar.
-#[derive(Default)]
-struct Runtime {
-    /// `$settings` içindeki varsayılanlar.
-    defaults: BTreeMap<String, String>,
-    /// Ortamdan oyuna geçirilen adlar.
-    passed: BTreeSet<String>,
-    /// Masaüstü kısayolunun (`GTA6 Kenarsiz.bat`) ve kenarsız betiğin
-    /// verdikleri: başlatıcı da her açılışta bunları verir.
-    base: BTreeMap<String, String>,
-}
-
-fn read_runtime(root: &Path) -> Runtime {
-    let mut r = Runtime::default();
-    // Masaüstü kısayolundaki açık başlatma ayarları.
-    let desktop = std::env::var_os("USERPROFILE")
-        .map(|h| PathBuf::from(h).join("Desktop").join("GTA6 Kenarsiz.bat"));
-    if let Some(text) = desktop.and_then(|p| std::fs::read_to_string(p).ok())
-        && text.lines().any(|line| {
-            line.trim()
-                .get(..6)
-                .is_some_and(|head| head.eq_ignore_ascii_case("cd /d "))
-                && std::fs::canonicalize(line.trim()[6..].trim_matches('"'))
-                    .ok()
-                    .zip(std::fs::canonicalize(root).ok())
-                    .is_some_and(|(a, b)| a == b)
-        })
-    {
-        for line in text.lines() {
-            let t = line.trim();
-            if let Some(rest) = t.strip_prefix("set \"")
-                && let Some((k, v)) = rest.trim_end_matches('"').split_once('=')
-                && env_keys::is_setting(k)
-            {
-                r.base.insert(k.to_owned(), v.to_owned());
-            }
-        }
-    }
-    // Kenarsız: `Americas-SeriesX-Kenarsiz.cmd` gibi.
-    r.base = env_keys::canonicalize(r.base);
-    r.base
-        .entry(env_keys::canonical("VICTORY_BORDERLESS").to_owned())
-        .or_insert_with(|| "1".to_owned());
-    let Ok(text) = std::fs::read_to_string(root.join("Americas-Runtime.ps1")) else {
-        return r;
-    };
-    let mut in_settings = false;
-    for line in text.lines() {
-        let t = line.trim();
-        if t.starts_with("$settings = @{") {
-            in_settings = true;
-            continue;
-        }
-        if in_settings {
-            if t == "}" {
-                in_settings = false;
-                continue;
-            }
-            if let Some((k, v)) = t.split_once('=') {
-                let (k, v) = (k.trim(), v.trim());
-                if env_keys::is_setting(k) {
-                    r.defaults
-                        .insert(k.to_owned(), v.trim_matches('\'').to_owned());
-                }
-            }
-        }
-        // Ortamdan geçirilen adlar: tırnak içindeki ayar adları.
-        if !in_settings {
-            for part in t.split('\'') {
-                if env_keys::is_setting(part) {
-                    r.passed.insert(env_keys::canonical(part).to_owned());
-                }
-            }
-        }
-    }
-    r.defaults = env_keys::canonicalize(r.defaults);
-    r.passed.extend(
-        warm::PATH_SETTINGS
-            .iter()
-            .map(|key| env_keys::canonical(key).to_owned()),
-    );
-    for item in NATIVE60_ITEMS {
-        let canonical = env_keys::canonical(item.key);
-        if text.contains(&format!("$env:{}", item.key))
-            || text.contains(&format!("$env:{canonical}"))
-        {
-            r.passed.insert(canonical.to_owned());
-        }
-    }
-    // play.ps1'in kendi varsayılanları (Runtime vermediyse).
-    let play = setup::runtime_workspace(root).join("scripts").join("play.ps1");
-    if let Ok(text) = std::fs::read_to_string(play) {
-        for (k, v) in [
-            ("VICTORY_SUBMIT_PREP", "full"),
-            ("VICTORY_LEGACY_MUL", "data"),
-        ] {
-            let canonical = env_keys::canonical(k);
-            if text.contains(&format!("{k} = '{v}'"))
-                || text.contains(&format!("{canonical} = '{v}'"))
-            {
-                r.defaults
-                    .entry(canonical.to_owned())
-                    .or_insert_with(|| v.to_owned());
-            }
-        }
-    }
-    r
 }
 
 /// `tuslar.txt`'nin bir satırı.
@@ -856,6 +742,9 @@ fn write_keys(path: &Path, lines: &[KeyLine]) -> std::io::Result<()> {
         }
         out.push('\n');
     }
+    if let Some(parent) = path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
     std::fs::write(path, out)
 }
 
@@ -919,11 +808,11 @@ struct App {
 }
 
 fn settings_path(root: &Path) -> PathBuf {
-    root.join("baslatici").join("ayarlar.json")
+    setup::launcher_data_dir(root).join("ayarlar.json")
 }
 
 fn keymap_path(root: &Path) -> PathBuf {
-    root.join("tuslar.txt")
+    setup::default_keymap_path(root)
 }
 
 /// Oyun açık mı (`victory.exe`).
@@ -965,6 +854,9 @@ impl App {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => (Saved::default(), String::new()),
             Err(e) => (Saved::default(), format!("Could not read settings. {e}")),
         };
+        if !saved.runner.available(&root) && saved.runner != Runner::Player {
+            saved.runner = Runner::Player;
+        }
         if !saved.profile.supported_by(saved.runner) {
             saved.profile = Profile::Default;
         }
@@ -977,12 +869,20 @@ impl App {
                     "Başlatıcının çalışma dosyaları bulunamadı.",
                 )
                 .to_owned()
+        } else if let Err(error) = setup::ensure_default_keymap(&root) {
+            format!(
+                "{} {error}",
+                saved.language.tr(
+                    "Could not create the default keymap.",
+                    "Varsayılan tuş haritası oluşturulamadı."
+                )
+            )
         } else {
             status
         };
         Self {
             detected_game_directory: setup::detect_game_directory(&root),
-            runtime: read_runtime(&root),
+            runtime: Runtime::load(&root),
             keys: read_keys(&keymap_path(&root)),
             saved_on_disk: saved.clone(),
             saved,
@@ -1148,20 +1048,6 @@ impl App {
         let mut env = self.runtime.base.clone();
         env.extend(self.saved.overrides.clone());
         env.remove(env_keys::canonical("VICTORY_RUNNER"));
-        if let Some(directory) = self.game_directory() {
-            env.insert(
-                env_keys::canonical("VICTORY_GAME_DIR").to_owned(),
-                directory.display().to_string(),
-            );
-        }
-        env.insert(
-            "KHYZRO_LAUNCH_RUNNER".to_owned(),
-            self.saved.runner.id().to_owned(),
-        );
-        env.insert(
-            "KHYZRO_LAUNCH_GPU_PROFILE".to_owned(),
-            self.saved.profile.id().to_owned(),
-        );
         // Işın izleme açıksa BVH oluşturucu da açılır.
         if let Some(rt) = env.get(env_keys::canonical("VICTORY_RT_PRESET"))
             && rt != "nort"
@@ -1171,14 +1057,23 @@ impl App {
         }
         env.entry(env_keys::canonical("VICTORY_KEYMAP").to_owned())
             .or_insert_with(|| keymap_path(&self.root).display().to_string());
-        // PC FSR'nin DLL'leri (AMD imzalı FidelityFX SDK 2.4): FSR seçilince
-        // oyun bunları bu klasörde arar (`VICTORY_FIDELITYFX_DIR`, play.ps1 korur).
-        let ffx = self.root.join("baslatici").join("fidelityfx");
-        if ffx.join("amd_fidelityfx_upscaler_dx12.dll").exists() {
+        let ffx = setup::fidelityfx_directory(&self.root);
+        if ffx.join("amd_fidelityfx_upscaler_dx12.dll").is_file() {
             env.entry(env_keys::canonical("VICTORY_FIDELITYFX_DIR").to_owned())
                 .or_insert_with(|| ffx.display().to_string());
         }
         env
+    }
+
+    fn session(&self, directory: PathBuf) -> std::io::Result<Session> {
+        Session::new(
+            &self.root,
+            self.saved.runner,
+            self.saved.profile,
+            directory,
+            &self.runtime,
+            &self.environment(),
+        )
     }
 
     fn effective(&self, key: &str) -> &str {
@@ -1210,8 +1105,8 @@ impl App {
             && !env.contains_key(env_keys::canonical("VICTORY_FIDELITYFX_DIR"))
         {
             v.push(lang.tr(
-                "FSR files are missing from baslatici/fidelityfx.",
-                "FSR dosyaları baslatici/fidelityfx klasöründe bulunamadı.",
+                "The optional FidelityFX files are missing.",
+                "İsteğe bağlı FidelityFX dosyaları bulunamadı.",
             ));
         }
         v
@@ -1245,17 +1140,6 @@ impl App {
                 return;
             }
         };
-        if !self.root.join("Americas-SeriesX.cmd").is_file()
-            || !self.root.join("Americas-Runtime.ps1").is_file()
-        {
-            self.status = lang
-                .tr(
-                    "Launcher runtime files were not found.",
-                    "Başlatıcının çalışma dosyaları bulunamadı.",
-                )
-                .to_owned();
-            return;
-        }
         if self.dirty()
             && let Err(error) = self.save()
         {
@@ -1265,33 +1149,14 @@ impl App {
             );
             return;
         }
-        use std::os::windows::process::CommandExt;
-        const NEW_CONSOLE: u32 = 0x0000_0010;
-        let mut c = std::process::Command::new("cmd.exe");
-        c.args(["/d", "/c", r".\Americas-SeriesX.cmd"])
-            .current_dir(&self.root)
-            .creation_flags(NEW_CONSOLE);
-        // Canonicalize inherited aliases before applying launcher selections.
-        for (legacy, canonical) in env_keys::aliases() {
-            c.env_remove(legacy);
-            if let Some(value) = std::env::var_os(canonical).or_else(|| std::env::var_os(legacy)) {
-                c.env(canonical, value);
-            }
-        }
-        c.env_remove("VICTORY_RUNNER");
-        c.env_remove(env_keys::canonical("VICTORY_RUNNER"));
-        c.env_remove("AMERICAS_LAUNCH_RUNNER");
-        c.env_remove("AMERICAS_LAUNCH_GPU_PROFILE");
-        for (k, v) in self.environment() {
-            c.env(k, v);
-        }
-        c.env(env_keys::canonical("VICTORY_GAME_DIR"), directory);
-        match c.spawn() {
-            Ok(child) => {
+        match self.session(directory).and_then(|session| session.play()) {
+            Ok((child, log_path)) => {
                 self.game = Some(child);
-                self.status = lang
-                    .tr("Starting the game.", "Oyun başlatılıyor.")
-                    .to_owned();
+                self.status = format!(
+                    "{} {}",
+                    lang.tr("Starting the game. Log:", "Oyun başlatılıyor. Günlük:"),
+                    log_path.display(),
+                );
                 self.saved_shader = self.saved.overrides.clone();
             }
             Err(error) => {
@@ -1336,8 +1201,8 @@ impl App {
                 description.colored_label(
                     theme::AMBER,
                     lang.tr(
-                        "The launch script does not forward this setting.",
-                        "Bu ayarı açılış betiği aktarmıyor.",
+                        "The launcher does not forward this setting.",
+                        "Başlatıcı bu ayarı aktarmıyor.",
                     ),
                 );
             }
@@ -1564,8 +1429,8 @@ impl App {
     fn advanced_ui(&mut self, ui: &mut egui::Ui) {
         let lang = self.saved.language;
         ui.label(lang.tr(
-            "Add a KHYZRO_ or VICTORY_ setting supported by the launch script.",
-            "Açılış betiğinin desteklediği bir KHYZRO_ veya VICTORY_ ayarı ekle.",
+            "Add a KHYZRO_ or VICTORY_ setting supported by the launcher.",
+            "Başlatıcının desteklediği bir KHYZRO_ veya VICTORY_ ayarı ekle.",
         ));
         ui.horizontal(|ui| {
             ui.add(
@@ -1641,21 +1506,6 @@ impl App {
             lang.tr("Forwarded variables", "Aktarılan değişkenler"),
             self.runtime.passed.len()
         ));
-        if ui
-            .button(lang.tr(
-                "Reload Americas-Runtime.ps1",
-                "Americas-Runtime.ps1'i yeniden oku",
-            ))
-            .clicked()
-        {
-            self.runtime = read_runtime(&self.root);
-            self.status = lang
-                .tr(
-                    "Launch settings reloaded.",
-                    "Açılış ayarları yeniden okundu.",
-                )
-                .to_owned();
-        }
     }
 }
 
@@ -1697,23 +1547,7 @@ impl App {
                 return;
             }
         };
-        let mut env = self.runtime.defaults.clone();
-        env.extend(
-            self.environment()
-                .into_iter()
-                .filter(|(key, _)| self.runtime.passed.contains(key)),
-        );
-        env.insert(
-            env_keys::canonical("VICTORY_GAME_DIR").to_owned(),
-            directory.display().to_string(),
-        );
-        for key in ["VICTORY_RT_PRESET", "VICTORY_NATIVE60_TAA_SINGLE_TAP"] {
-            let value = self.effective(key);
-            if !value.is_empty() {
-                env.insert(env_keys::canonical(key).to_owned(), value.to_owned());
-            }
-        }
-        match warm::Job::start(&self.root, self.saved.runner, mode, &env, lang) {
+        match self.session(directory).and_then(|session| warm::Job::start(&self.root, session, mode, lang)) {
             Ok(job) => {
                 self.warm_log = Some(job.log_path().to_owned());
                 self.warm_tail.clear();
@@ -1876,7 +1710,7 @@ impl App {
                     .width(version.available_width())
                     .selected_text(self.saved.runner.label(lang))
                     .show_ui(version, |ui| {
-                        for runner in Runner::ALL {
+                        for runner in Runner::ALL.into_iter().filter(|runner| runner.available(&self.root)) {
                             ui.selectable_value(&mut self.saved.runner, runner, runner.label(lang));
                         }
                     });
@@ -2224,7 +2058,7 @@ fn dry_run(out: &Path) {
         }
     }
     text.push_str(&format!(
-        "\nkısayoldan gelen taban: {:?}\n",
+        "\nyerel ayarlar: {:?}\n",
         app.runtime.base
     ));
     text.push_str(&format!(
@@ -2246,8 +2080,12 @@ fn dry_run(out: &Path) {
         app.saved.overrides
     ));
     text.push_str("\naçılış ortamı:\n");
-    for (key, value) in app.environment() {
-        text.push_str(&format!("  {key} = {value}\n"));
+    if let Ok(directory) = app.valid_game_directory()
+        && let Ok(session) = app.session(directory)
+    {
+        for (key, value) in session.environment {
+            text.push_str(&format!("  {key} = {}\n", value.to_string_lossy()));
+        }
     }
     let binds = app
         .keys
