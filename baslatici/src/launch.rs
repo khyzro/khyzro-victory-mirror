@@ -361,6 +361,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn custom_player_profile_forwards_selected_sky_fill() -> io::Result<()> {
+        let root = log_directory(&env::temp_dir(), "khyzro-custom-sky-test")?;
+        let runner = root.join("victory.exe");
+        fs::write(&runner, [])?;
+        let key = "KHYZRO_NATIVE60_EXTERIOR_SKY_FILL";
+        let selected = BTreeMap::from([(key.to_owned(), "0.065".to_owned())]);
+        let session = Session::new(
+            &root,
+            Runner::Player,
+            Profile::Default,
+            root.clone(),
+            &Runtime::load(&root),
+            &selected,
+        );
+        fs::remove_file(runner)?;
+        fs::remove_dir(&root)?;
+        assert_eq!(
+            session?.environment.get(key).map(OsString::as_os_str),
+            Some("0.065".as_ref())
+        );
+        Ok(())
+    }
+
+    #[test]
     fn player_profile_keeps_o49_settings_and_filters_injected_capture() -> io::Result<()> {
         let root = log_directory(&env::temp_dir(), "khyzro-launch-test")?;
         let runner = root.join("victory.exe");
@@ -374,6 +398,7 @@ mod tests {
                 ("VICTORY_SEND_STAGE", "0"),
                 ("VICTORY_OUTPUT", "1920x1080"),
                 ("VICTORY_FSR_4K", "quality"),
+                ("VICTORY_NATIVE60_EXTERIOR_SKY_FILL", "0"),
             ]
             .map(|(key, value)| (canonical(key).into(), value.into())),
         );
@@ -399,6 +424,7 @@ mod tests {
             ("VICTORY_OUTPUT", "2560x1440"),
             ("VICTORY_RENDER_SCALE", "1.0"),
             ("VICTORY_NATIVE60_TAA_SINGLE_TAP", "1"),
+            ("VICTORY_NATIVE60_EXTERIOR_SKY_FILL", "0"),
             ("VICTORY_SEND_STAGE", "1"),
             ("VICTORY_FSR_4K", "0"),
             ("VICTORY_FSR_FRAMEGEN", "0"),

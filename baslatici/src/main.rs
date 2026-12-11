@@ -213,6 +213,29 @@ const NATIVE60_ITEMS: &[Item] = &[
         "0",
     ),
 ];
+const SKY_FILL_ITEMS: &[Item] = &[item(
+    "VICTORY_NATIVE60_EXTERIOR_SKY_FILL",
+    Text("Night sky fill", "Gece gökyüzü dolgusu"),
+    Text(
+        "Softens deep outdoor shadows with ray tracing off. 0 disables the fill. Applies when the game restarts.",
+        "Işın izleme kapalıyken koyu dış mekân gölgelerini yumuşatır. 0 dolguyu kapatır. Oyun yeniden açıldığında uygulanır.",
+    ),
+    Kind::Number(0.0, 0.18, 0.005),
+    "0",
+)];
+
+fn slider_value(value: f64, step: f64) -> String {
+    let precision = step
+        .to_string()
+        .split_once('.')
+        .map_or(0, |(_, fraction)| fraction.len());
+    let formatted = format!("{value:.precision$}");
+    if precision == 0 {
+        formatted
+    } else {
+        formatted.trim_end_matches('0').trim_end_matches('.').to_owned()
+    }
+}
 
 fn display_items() -> Vec<Item> {
     vec![
@@ -1278,16 +1301,13 @@ impl App {
                 }
                 Kind::Number(lo, hi, step) => {
                     let mut x: f64 = value.parse().unwrap_or(*lo);
-                    let r = ui.add(egui::Slider::new(&mut x, *lo..=*hi).step_by(*step));
+                    let mut slider = egui::Slider::new(&mut x, *lo..=*hi).step_by(*step);
+                    if *step < 0.01 {
+                        slider = slider.fixed_decimals(3);
+                    }
+                    let r = ui.add(slider);
                     if r.changed() {
-                        new = Some(if *step >= 1.0 {
-                            format!("{x:.0}")
-                        } else {
-                            format!("{x:.2}")
-                                .trim_end_matches('0')
-                                .trim_end_matches('.')
-                                .to_owned()
-                        });
+                        new = Some(slider_value(x, *step));
                     }
                 }
                 Kind::Text => {
@@ -1994,6 +2014,12 @@ impl eframe::App for App {
                         theme::title(ui, lang.tr("Display", "Görüntü"), lang.tr("Resolution, ray tracing, FSR and detail settings.", "Çözünürlük, ışın izleme, FSR ve oyun içi detay."));
                         self.profile_ui(ui, frame);
                         ui.add_space(8.0);
+                        if self.saved.runner == Runner::Player
+                            && matches!(self.saved.profile, Profile::Default | Profile::Native1440p60)
+                        {
+                            Self::item_group(ui, &mut self.saved, &self.runtime, SKY_FILL_ITEMS);
+                            ui.add_space(8.0);
+                        }
                         if self.saved.profile == Profile::Native1440p60 {
                             Self::item_group(ui, &mut self.saved, &self.runtime, NATIVE60_ITEMS);
                             ui.add_space(8.0);
@@ -2072,6 +2098,7 @@ fn dry_run(out: &Path) {
         .chain(&app.experimental)
         .chain(CACHE_ITEMS)
         .chain(NATIVE60_ITEMS)
+        .chain(SKY_FILL_ITEMS)
         .map(|item| item.key)
         .filter(|key| !app.runtime.passed.contains(env_keys::canonical(key)))
         .collect();
@@ -2126,7 +2153,14 @@ fn main() -> eframe::Result {
 
 #[cfg(test)]
 mod tests {
-    use super::{Profile, Runner, Saved};
+    use super::{Profile, Runner, Saved, slider_value};
+
+    #[test]
+    fn sky_fill_slider_keeps_sub_cent_increments_and_zero() {
+        assert_eq!(slider_value(0.055, 0.005), "0.055");
+        assert_eq!(slider_value(0.005, 0.005), "0.005");
+        assert_eq!(slider_value(0.0, 0.005), "0");
+    }
 
     #[test]
     fn fresh_and_legacy_settings_choose_their_expected_profiles() {

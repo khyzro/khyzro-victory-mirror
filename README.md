@@ -26,7 +26,7 @@ The runtime requires a Windows x64 system with an AVX2-capable CPU and a Direct3
 
 ## Reference benchmarks (O49)
 
-Measured on release build `76ECDC08` with **Native1440p60**, native 2560×1440 at 1.0 scale, RT off, and upscaling and frame generation off. Test system used an AMD Ryzen 9 7950X3D, AMD Radeon RX 6900 XT (16 GB), 48 GB RAM, and Windows 11 x64.
+Measured on the original O49 release build `76ECDC08` with **Native1440p60**, native 2560×1440 at 1.0 scale, RT off, and upscaling and frame generation off. These measurements predate the vegetation and outdoor lighting changes below. Test system used an AMD Ryzen 9 7950X3D, AMD Radeon RX 6900 XT (16 GB), 48 GB RAM, and Windows 11 x64.
 
 | Gas station scene | Avg FPS | Active GPU | p95 frame | p99 frame | Worst 1 s FPS | Recorded PSO waits |
 |---|---:|---:|---:|---:|---:|---:|
@@ -37,13 +37,15 @@ Measured on release build `76ECDC08` with **Native1440p60**, native 2560×1440 a
 
 The launcher selects `Native1440p60` by default. The runtime applies these settings without manual overrides and reports profile-driven settings as `source="profile"`.
 
+**Display → Night sky fill** controls the extra outdoor fill with ray tracing off. `Native1440p60` defaults to `0.055`, and **Custom settings** defaults to `0`. The new value applies at the next game launch.
+
 | Setting | Native1440p60 default |
 |---|---|
 | Ray tracing | Off |
 | Internal and output resolution | 2560 × 1440 at 1.0 scale |
 | FSR, DLSS, frame generation and downscale | Off |
-| World LOD and small-object culling | `0.18` and `10.0` |
-| Ambient and terrain glints | Interior ambient and terrain glints lite |
+| World LOD and small-object culling | `0.30` and `3.5` |
+| Ambient and terrain glints | Four-tap outdoor ambient with a restrained night sky contribution, standard interior ambient and terrain glints lite |
 | Helper UAV synchronization | Mode `2` |
 | Send snapshot and staging reserves | `64`, `128` and `256 MiB` plus `8 MiB` pre-warmed staging |
 | Send stage, watch protection and mirror cache shards | On (`1`) |
@@ -56,13 +58,14 @@ A defined `KHYZRO_*` variable takes precedence over its mapped legacy `VICTORY_*
 
 | Variable | Purpose | O49 value |
 |---|---|---|
-| `KHYZRO_LOD_SCALE` | World detail distance multiplier | `0.18` |
-| `KHYZRO_SMALL_CULL` | Small-object culling cutoff | `10.0` |
+| `KHYZRO_LOD_SCALE` | World detail distance multiplier | `0.30` |
+| `KHYZRO_SMALL_CULL` | Small-object culling cutoff | `3.5` |
 | `KHYZRO_WATCH_VIEW_PROTECTION` | Track protection on watched views | `1` |
 | `KHYZRO_MIRROR_CACHE_SHARDS` | Shard descriptor mirror caches to reduce contention | `1` |
 | `KHYZRO_DEFER_CARD_TRIM` | Move ordinary card-buffer trimming to a background worker | `1` |
 | `KHYZRO_SEND_STAGE` | Use the background submission worker | `1` |
-| `KHYZRO_NATIVE60_AMBIENT_BYPASS` | Run the host ambient pass in interior scenes | `interior` |
+| `KHYZRO_NATIVE60_AMBIENT_BYPASS` | Keep interior ambient and use the four-tap ambient path outdoors | `exterior-lite` |
+| `KHYZRO_NATIVE60_EXTERIOR_SKY_FILL` | Extra night sky fill with ray tracing off, range `0–0.180` | `0.055` |
 | `KHYZRO_NATIVE60_HELPER_UAV_TAIL` | Resource-scoped synchronization for named host compute helpers | `2` |
 | `KHYZRO_NATIVE60_TERRAIN_GLINTS_LITE` | Reduced-cost terrain glints | `1` |
 | `KHYZRO_NATIVE_Q2` | Experimental hardware queue 2 execution path | `0` |

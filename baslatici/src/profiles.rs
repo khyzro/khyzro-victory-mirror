@@ -157,8 +157,12 @@ impl Profile {
 
     pub(crate) fn default_value(self, key: &str, runner: Runner) -> Option<&'static str> {
         match (self, runner, env_keys::legacy(key)) {
-            (Self::Native1440p60, Runner::Player, "VICTORY_LOD_SCALE") => Some("0.18"),
-            (Self::Native1440p60, Runner::Player, "VICTORY_SMALL_CULL") => Some("10.0"),
+            (Self::Default, Runner::Player, "VICTORY_NATIVE60_EXTERIOR_SKY_FILL") => Some("0"),
+            (Self::Native1440p60, Runner::Player, "VICTORY_NATIVE60_EXTERIOR_SKY_FILL") => {
+                Some("0.055")
+            }
+            (Self::Native1440p60, Runner::Player, "VICTORY_LOD_SCALE") => Some("0.30"),
+            (Self::Native1440p60, Runner::Player, "VICTORY_SMALL_CULL") => Some("3.5"),
             (Self::Native1440p60, Runner::WaterCandidate, "VICTORY_LOD_SCALE") => Some("0.25"),
             (Self::Native1440p60, Runner::WaterCandidate, "VICTORY_SMALL_CULL") => Some("6.0"),
             (Self::Native1440p60, _, "VICTORY_NATIVE60_TAA_SINGLE_TAP") => Some("1"),
@@ -172,6 +176,16 @@ mod tests {
     use super::{Profile, Runner};
 
     #[test]
+    fn sky_fill_defaults_match_each_player_profile() {
+        let key = "KHYZRO_NATIVE60_EXTERIOR_SKY_FILL";
+        assert_eq!(Profile::Default.default_value(key, Runner::Player), Some("0"));
+        assert_eq!(
+            Profile::Native1440p60.default_value(key, Runner::Player),
+            Some("0.055")
+        );
+    }
+
+    #[test]
     fn native60_uses_the_selected_runners_detail_defaults() {
         let profile = Profile::Native1440p60;
         assert!(profile.supported_by(Runner::Player));
@@ -180,11 +194,11 @@ mod tests {
         assert!(Profile::Native1440pPerf.supported_by(Runner::WaterCandidate));
         assert_eq!(
             profile.default_value("VICTORY_LOD_SCALE", Runner::Player),
-            Some("0.18")
+            Some("0.30")
         );
         assert_eq!(
             profile.default_value("VICTORY_SMALL_CULL", Runner::Player),
-            Some("10.0")
+            Some("3.5")
         );
         assert_eq!(
             profile.default_value("VICTORY_LOD_SCALE", Runner::WaterCandidate),

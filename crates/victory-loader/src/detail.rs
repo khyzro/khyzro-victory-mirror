@@ -163,12 +163,23 @@ pub(crate) fn parse(spec: &str, range: std::ops::RangeInclusive<f32>) -> Option<
 
 /// `VICTORY_LOD_SCALE=<s>`, 0.05 to 1.0 (e.g. 0.35 or 0.25).
 pub(crate) fn asked_lod_scale() -> Option<f32> {
-    asked("VICTORY_LOD_SCALE", 0.05..=1.0, victory_core::config::native_1440p60_defaults().then_some(0.18))
+    // Use the previously measured 288 m world-detail range to limit the
+    // added world geometry while improving nearby foliage detail.
+    asked(
+        "VICTORY_LOD_SCALE",
+        0.05..=1.0,
+        victory_core::config::native_1440p60_defaults().then_some(0.30),
+    )
 }
 
 /// `VICTORY_SMALL_CULL=<t>`, 0.25 to 16 (the title's own 1.0; e.g. 2.5 or 3.5).
 pub(crate) fn asked_small_cull() -> Option<f32> {
-    asked("VICTORY_SMALL_CULL", 0.25..=16.0, victory_core::config::native_1440p60_defaults().then_some(10.0))
+    // Lower the shared cutoff so small nearby geometry survives culling.
+    asked(
+        "VICTORY_SMALL_CULL",
+        0.25..=16.0,
+        victory_core::config::native_1440p60_defaults().then_some(3.5),
+    )
 }
 
 /// `VICTORY_VEHICLE_LOD_BIAS=<b>`, -2 to 4 (the title's own 0.0; e.g. 0.5 or 1.5).

@@ -829,6 +829,9 @@ groupshared float3 gs_room_base;
 groupshared float gs_typical;
 groupshared float gs_ramp;
 groupshared float gs_ext_firefly_cap;
+#ifdef EXTERIOR_SKY_FILL
+groupshared float3 gs_ext_sky_floor;
+#endif
 
 #ifdef NATIVE60_AO_ROTATE
 // Golden-angle ring vectors with sqrt((i + 0.5) / count) baked in.
@@ -1009,6 +1012,17 @@ void raise_ext(uint3 at : SV_DispatchThreadID, uint gi : SV_GroupIndex
         gs_typical = title_light() * ramp;
         float4 sp = sky_probe_mean();
         gs_ext_firefly_cap = sp.w > 0.0 ? max(8.0 * energy(sp.rgb), 32.0) : 48.0;
+#ifdef EXTERIOR_SKY_FILL
+        float3 sky_rgb = sp.w > 0.0 && ok3(sp.rgb) ? max(sp.rgb, 0.0) : float3(0.0, 0.0, 0.0);
+        float sky_luma = dot(sky_rgb, LUMA);
+        float3 neutral_sky = float3(0.86, 0.95, 1.12);
+        float3 sky_tint = sky_luma > 1e-4
+            ? lerp(neutral_sky, clamp(sky_rgb / sky_luma, 0.65, 1.45), 0.5)
+            : neutral_sky;
+        // extra_u holds the three G-buffer flags and sky fill in thousandths.
+        float sky_fill = float(extra_u >> 3u) * 0.001;
+        gs_ext_sky_floor = sky_tint * (sky_fill * level * (1.0 - smoothstep(0.15, 1.2, sky_luma)));
+#endif
     }
     GroupMemoryBarrierWithGroupSync();
     if (at.x >= width || at.y >= height) return;
@@ -1185,6 +1199,19 @@ void raise_ext(uint3 at : SV_DispatchThreadID, uint gi : SV_GroupIndex
         } else {
             written = was;
         }
+#ifdef EXTERIOR_SKY_FILL
+        // A dark canopy can lack useful screen probes even when open to the sky.
+        // Add a bounded diffuse floor using the existing depth, normal and AO.
+        if ((extra_u >> 3u) != 0u && has_stencil && c.z < 100.0 && has < 0.20) {
+            float low_light = 1.0 - smoothstep(0.035, 0.20, has);
+            // Fade out close foreground surfaces so the player and nearby road
+            // do not take on the same fill as the canopy behind them.
+            float depth_weight = smoothstep(1.5, 5.0, c.z) * (1.0 - smoothstep(40.0, 100.0, c.z));
+            float3 filled = max(written, gs_ext_sky_floor * (low_light * depth_weight * hemi * open));
+            modified = modified || any(filled > written + 1e-5);
+            written = filled;
+        }
+#endif
     }
 
     if (modified) {

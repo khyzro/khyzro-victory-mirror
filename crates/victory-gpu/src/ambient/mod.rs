@@ -401,9 +401,12 @@ fn native60_ambient_r9_fast() -> bool {
 fn native60_caustics_lite() -> bool {
     static ENABLED: OnceLock<bool> = OnceLock::new();
     *ENABLED.get_or_init(|| {
-        crate::switch::on("VICTORY_NATIVE60_CAUSTICS_LITE")
-            && !crate::memory::rt_enabled()
+        !crate::memory::rt_enabled()
             && victory_core::env::var("VICTORY_RT_PRESET").is_ok_and(|v| v.trim().eq_ignore_ascii_case("nort-native60"))
+            && victory_core::env::var_os("VICTORY_NATIVE60_CAUSTICS_LITE").map_or_else(
+                || native60_ambient_bypass() == Native60AmbientBypass::ExteriorLite,
+                |value| value != "0",
+            )
     })
 }
 
@@ -412,6 +415,7 @@ enum Native60AmbientBypass {
     Off,
     WholeResolve,
     InteriorOnly,
+    ExteriorLite,
 }
 
 fn native60_ambient_bypass() -> Native60AmbientBypass {
@@ -421,8 +425,11 @@ fn native60_ambient_bypass() -> Native60AmbientBypass {
         let mode = match requested.as_ref().map(|value| value.trim()) {
             Ok("1") => Native60AmbientBypass::WholeResolve,
             Ok("interior") => Native60AmbientBypass::InteriorOnly,
+            Ok("exterior-lite") => Native60AmbientBypass::ExteriorLite,
             Err(std::env::VarError::NotPresent) if victory_core::config::native_1440p60_defaults() => {
-                Native60AmbientBypass::InteriorOnly
+                // Restore sky and bounce lighting on dark outdoor surfaces using
+                // the four-tap exterior AO path and the existing indoor resolve.
+                Native60AmbientBypass::ExteriorLite
             }
             _ => return Native60AmbientBypass::Off,
         };
@@ -433,6 +440,16 @@ fn native60_ambient_bypass() -> Native60AmbientBypass {
         }
         mode
     })
+}
+
+// The resolve passes the coefficient in thousandths above the three existing
+// G-buffer flags in extra_u. Nonzero strengths share the same PSO.
+fn exterior_sky_fill() -> Option<u32> {
+    victory_core::env::var("VICTORY_NATIVE60_EXTERIOR_SKY_FILL")
+        .ok()
+        .and_then(|value| value.trim().parse::<f32>().ok())
+        .filter(|value| (0.0..=0.18).contains(value))
+        .map(|value| (value * 1000.0).round() as u32)
 }
 
 fn native60_ambient_half() -> bool {
@@ -743,6 +760,12 @@ struct HalfAmbient {
     tiled: bool,
 }
 
+struct ExteriorResolve {
+    pipeline: ID3D12PipelineState,
+    sky_fill: u32,
+    lite: bool,
+}
+
 struct Pass {
     root: ID3D12RootSignature,
     ext_root: ID3D12RootSignature,
@@ -761,7 +784,7 @@ struct Pass {
     gather_ext: ID3D12PipelineState,
     raise_ext: ID3D12PipelineState,
     raise_ext_tile: Option<ID3D12PipelineState>,
-    raise_ext_caustics_lite: Option<ID3D12PipelineState>,
+    raise_ext_exterior: Option<ExteriorResolve>,
     raise_ext_interior_only: Option<ID3D12PipelineState>,
     half_ambient: Option<HalfAmbient>,
     probe_raymiss: ID3D12PipelineState,
@@ -1059,18 +1082,31 @@ fn make(device: &ID3D12Device, buffer: impl Fn(u64) -> Option<ID3D12Resource>) -
     } else {
         None
     };
-    let raise_ext_caustics_lite = if native60_caustics_lite() {
+    let lite = native60_caustics_lite();
+    let requested_fill = exterior_sky_fill();
+    let native_sky_fill = lite && native60_ambient_bypass() == Native60AmbientBypass::ExteriorLite;
+    let sky_fill = if native_sky_fill {
+        requested_fill.unwrap_or(55)
+    } else if !crate::memory::rt_enabled() && !victory_core::config::native_1440p60_defaults() {
+        // Custom is opt-in and retains the regular exterior AO sampling.
+        requested_fill.unwrap_or(0)
+    } else {
+        0
+    };
+    let raise_ext_exterior = if lite || sky_fill != 0 {
         let filter = ambient_filter();
+        let lite_define = if lite { "\n#define NATIVE60_CAUSTICS_LITE" } else { "" };
+        let fill_define = if native_sky_fill || sky_fill != 0 { "\n#define EXTERIOR_SKY_FILL" } else { "" };
         match crate::host::compile(
-            &format!("#define {raise_ext_define}\n#define NATIVE60_CAUSTICS_LITE\n#define AMBIENT_FILTER {filter}\n{SOURCE_EXT}"),
+            &format!("#define {raise_ext_define}{lite_define}{fill_define}\n#define AMBIENT_FILTER {filter}\n{SOURCE_EXT}"),
             s!("raise_ext"),
             s!("cs_5_1"),
         )
         .and_then(|code| ambient_pipeline(device, &ext_root, &code))
         {
-            Ok(pso) => {
-                tracing::info!(target: "victory::passes", "Native1440p60 exterior AO PSO ready");
-                Some(pso)
+            Ok(pipeline) => {
+                tracing::info!(target: "victory::passes", lite, "exterior ambient PSO ready");
+                Some(ExteriorResolve { pipeline, sky_fill, lite })
             }
             Err(error) => {
                 tracing::warn!(error = %error, "exterior AO PSO refused; using ordinary resolve");
@@ -1136,7 +1172,7 @@ fn make(device: &ID3D12Device, buffer: impl Fn(u64) -> Option<ID3D12Resource>) -
         gather_ext,
         raise_ext,
         raise_ext_tile,
-        raise_ext_caustics_lite,
+        raise_ext_exterior,
         raise_ext_interior_only,
         half_ambient,
         probe_raymiss,
@@ -1914,11 +1950,21 @@ pub(crate) fn after_with_frozen_outputs(
                         return true;
                     }
                     if has_stencil || has_normal || has_rough_spec {
+                        let exterior_ao = pass.raise_ext_exterior.as_ref().filter(|exterior| {
+                            half_ambient.is_none()
+                                && matches!(role, Role::Resolve { cb: false })
+                                && (!exterior.lite || views.size == [2560, 1440])
+                                && constant == 0.0
+                                && has_stencil
+                                && has_normal
+                        });
+                        let sky_fill = exterior_ao.map_or(0, |exterior| exterior.sky_fill);
                         let mut ewords = [0u32; 16];
                         ewords[..15].copy_from_slice(&words);
                         ewords[15] = u32::from(has_stencil)
                             | (u32::from(has_normal) << 1)
-                            | (u32::from(has_rough_spec) << 2);
+                            | (u32::from(has_rough_spec) << 2)
+                            | (sky_fill << 3);
                         let root = half_ambient.map_or(&pass.ext_root, |half| &half.root);
                         bind_ext_root(
                             root, &ewords, views.depth, views.stencil.unwrap_or(views.depth),
@@ -1950,13 +1996,6 @@ pub(crate) fn after_with_frozen_outputs(
                             list.rt_end(apply_stamp);
                             wait(&[&half.scratch], has_rough_spec);
                         } else {
-                            let exterior_ao = pass.raise_ext_caustics_lite.as_ref().filter(|_| {
-                                matches!(role, Role::Resolve { cb: false })
-                                    && views.size == [2560, 1440]
-                                    && constant == 0.0
-                                    && has_stencil
-                                    && has_normal
-                            });
                             let resolve = if bypass == Native60AmbientBypass::InteriorOnly
                                 && let Some(pso) = &pass.raise_ext_interior_only
                             {
@@ -1965,12 +2004,13 @@ pub(crate) fn after_with_frozen_outputs(
                                     target: "victory::passes", "Native1440p60 interior-only host ambient raise active"
                                 ));
                                 pso
-                            } else if let Some(pso) = exterior_ao {
+                            } else if let Some(exterior) = exterior_ao {
                                 static USED: std::sync::Once = std::sync::Once::new();
                                 USED.call_once(|| tracing::info!(
-                                    target: "victory::passes", "Native1440p60 exterior AO active"
+                                    target: "victory::passes", sky_fill = %format_args!("{:.3}", f64::from(sky_fill) / 1000.0),
+                                    lite = exterior.lite, "exterior ambient active"
                                 ));
-                                pso
+                                &exterior.pipeline
                             } else if views.size == [2560, 1440] && constant == 0.0 {
                                 pass.raise_ext_tile.as_ref().unwrap_or(&pass.raise_ext)
                             } else {
@@ -2137,6 +2177,9 @@ mod tests {
             format!("{FAST_RAISE}{AO_ROTATE_DEFINE}"),
             format!("RAISE_EXT{AO_SIX_DEFINE}"),
             format!("RAISE_EXT{AO_SIX_DEFINE}{AO_ROTATE_DEFINE}"),
+            "RAISE_EXT\n#define NATIVE60_CAUSTICS_LITE".to_owned(),
+            "RAISE_EXT\n#define NATIVE60_CAUSTICS_LITE\n#define EXTERIOR_SKY_FILL".to_owned(),
+            "RAISE_EXT\n#define EXTERIOR_SKY_FILL".to_owned(),
         ] {
             crate::host::compile(
                 &format!("#define {variant}\n{SOURCE_EXT}"),
