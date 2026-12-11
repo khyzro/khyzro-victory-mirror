@@ -15,6 +15,7 @@ fidelityfx/
 node_modules/
 .env
 .env.*
+/sync-git-mirror.ps1
 victory.toml
 ayarlar.json
 tuslar.txt
