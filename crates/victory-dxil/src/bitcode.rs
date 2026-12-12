@@ -11,6 +11,8 @@ pub mod census;
 pub mod live;
 mod loops;
 pub mod opt;
+mod opt_p1;
+mod opt_p2;
 mod taa_history;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]

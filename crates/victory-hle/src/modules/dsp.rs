@@ -18,7 +18,33 @@
 #![allow(clippy::not_unsafe_ptr_arg_deref)]
 
 use std::ffi::c_void;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PassthroughMode {
+    Off,
+    All,
+    MaxIr(u32),
+}
+
+fn passthrough_mode() -> PassthroughMode {
+    static MODE: OnceLock<PassthroughMode> = OnceLock::new();
+    *MODE.get_or_init(|| {
+        let raw = std::env::var("KHYZRO_DSP_PASSTHROUGH")
+            .or_else(|_| std::env::var("VICTORY_DSP_PASSTHROUGH"))
+            .unwrap_or_default();
+        let trimmed = raw.trim().to_ascii_lowercase();
+        if trimmed.is_empty() || trimmed == "1" || trimmed == "all" || trimmed == "on" || trimmed == "true" {
+            PassthroughMode::All
+        } else if trimmed == "0" || trimmed == "off" || trimmed == "false" {
+            PassthroughMode::Off
+        } else if let Ok(limit) = trimmed.parse::<u32>() {
+            PassthroughMode::MaxIr(limit)
+        } else {
+            PassthroughMode::All
+        }
+    })
+}
 
 use super::xasync::E_INVALIDARG;
 use super::xgameruntime::{HRESULT, S_OK};
@@ -59,8 +85,10 @@ pub struct Status {
 
 pub struct Stream {
     dsp: *mut Dsp,
+    kind: u32,
     frames: u32,
     channels: u32,
+    passthrough: bool,
     status: Box<Status>,
 }
 
@@ -147,12 +175,22 @@ pub extern "system" fn XDspActivate(
     if !valid(desc) {
         return E_INVALIDARG;
     }
-    let (kind, options, frames, channels) = (desc.kind, desc.options, desc.frames, desc.channels);
+    let (kind, options, frames, channels, ir_floats) =
+        (desc.kind, desc.options, desc.frames, desc.channels, desc.ir_floats);
+    let mode = passthrough_mode();
+    let passthrough = kind == CONVOLUTION
+        && match mode {
+            PassthroughMode::Off => false,
+            PassthroughMode::All => true,
+            PassthroughMode::MaxIr(limit) => ir_floats <= limit,
+        };
     tracing::debug!(
         kind,
         options,
         frames,
         channels,
+        ir_floats,
+        passthrough,
         "audio DSP stream activated"
     );
     {
@@ -166,8 +204,10 @@ pub extern "system" fn XDspActivate(
     }
     let new = Box::new(Stream {
         dsp,
-        frames: desc.frames,
-        channels: desc.channels,
+        kind,
+        frames,
+        channels,
+        passthrough,
         status: Box::new(Status {
             submitted: 0,
             completed: 0,
@@ -207,9 +247,31 @@ pub extern "system" fn XDspSubmitCommand(
     // SAFETY: a stream from `XDspActivate`, the title's command.
     let (stream, command) = unsafe { (&mut *stream, &*command) };
     if !command.output.is_null() {
-        let samples = (stream.frames * stream.channels) as usize;
-        // SAFETY: the title's output buffer holds one block of the stream.
-        unsafe { std::ptr::write_bytes(command.output, 0, samples) };
+        let frames = stream.frames as usize;
+        let channels = stream.channels as usize;
+        let samples = frames * channels;
+        if stream.passthrough && stream.kind == CONVOLUTION && !command.input.is_null() {
+            let gains = command.gains;
+            // SAFETY: input and output buffers each hold `frames * channels` f32 samples.
+            let src = unsafe { std::slice::from_raw_parts(command.input, samples) };
+            let dst = unsafe { std::slice::from_raw_parts_mut(command.output, samples) };
+            for ch in 0..channels {
+                let raw_g = gains[ch.min(1)];
+                let g = if raw_g.is_finite() {
+                    raw_g.clamp(-2.0, 2.0)
+                } else {
+                    0.0
+                };
+                let base = ch * frames;
+                for i in 0..frames {
+                    let s = src[base + i];
+                    dst[base + i] = if s.is_finite() { s * g } else { 0.0 };
+                }
+            }
+        } else {
+            // SAFETY: the title's output buffer holds one block of the stream.
+            unsafe { std::ptr::write_bytes(command.output, 0, samples) };
+        }
     }
     let status = &mut *stream.status;
     let next = status.submitted.wrapping_add(1);
@@ -284,7 +346,7 @@ mod tests {
         // SAFETY: the stream's status block.
         let (completed, result) = unsafe { ((*status).completed, (*status).result) };
         assert_eq!((completed, result), (ticket, S_OK));
-        assert!(output.iter().all(|&s| s == 0.0));
+        assert!(output.iter().all(|&s| (s - 0.5).abs() < 1e-6));
         assert_eq!(XDspDeactivate(stream), S_OK);
 
         // Mono streams refuse stereo options; transforms are mono only.

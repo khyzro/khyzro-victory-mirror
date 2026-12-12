@@ -392,6 +392,8 @@ fn build() -> [u8; 32] {
             "VICTORY_BVH_BOUNDS",
             "VICTORY_CUBE_ARRAYS",
             "VICTORY_F32_DENORM",
+            "VICTORY_OPT_P1",
+            "VICTORY_OPT_P2",
         ] {
             bytes.extend_from_slice(name.as_bytes());
             bytes.push(b'=');

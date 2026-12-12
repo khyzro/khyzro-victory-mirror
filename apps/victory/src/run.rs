@@ -355,6 +355,7 @@ pub fn run(
         unsafe {
             victory_loader::write_sites::apply_asked(&image_name, image.base(), size);
             victory_loader::title_quality::apply_asked(image.base(), size);
+            victory_loader::text_hook::apply_asked(image.base(), size);
             let rt_preset = rt_preset::apply_asked(image.base(), size);
             if let Some((preset, patched)) = rt_preset {
                 let env_key = victory_core::env::selected_name("VICTORY_RT_PRESET");

@@ -222,7 +222,10 @@ pub unsafe fn apply(base: usize, size: usize, preset: Preset) -> Patched {
     // SAFETY: caller's contract.
     let done = unsafe { apply_at(base, size, PRESET1_AT, preset) };
     if done == Patched::Done
-        && preset == Preset::NoRtNative60
+        && matches!(
+            preset,
+            Preset::NoRt | Preset::NoRtPerformance | Preset::NoRtNative60
+        )
         && matches!(victory_core::env::var("VICTORY_NATIVE60_CASCADE_1024").as_deref(), Ok("1"))
     {
         // SAFETY: the same image and lifetime as the GI table above.
@@ -238,24 +241,27 @@ pub unsafe fn apply(base: usize, size: usize, preset: Preset) -> Patched {
 #[cfg(windows)]
 unsafe fn apply_at(base: usize, size: usize, site_at: usize, preset: Preset) -> Patched {
     let mut replacement = preset.bytes();
-    let native60 = preset == Preset::NoRtNative60;
-    let quarter_reflection = native60
+    let no_rt_preset = matches!(
+        preset,
+        Preset::NoRt | Preset::NoRtPerformance | Preset::NoRtNative60
+    );
+    let quarter_reflection = no_rt_preset
         && victory_core::env::var_os("VICTORY_NATIVE60_REFLECTION_QUARTER").is_some_and(|value| value == "1");
     if quarter_reflection {
         // Change the reflection divisor only. The game computes target extents
         // and tile counts from this preset field.
         replacement[0x24..0x28].copy_from_slice(&2u32.to_le_bytes());
     }
-    let native60_without_bvh =
-        native60 && !victory_core::env::var_os("VICTORY_BVH_BUILDER").is_some_and(|value| value == "1");
-    let screenprobe_four_rays = native60_without_bvh
+    let no_rt_without_bvh =
+        no_rt_preset && !victory_core::env::var_os("VICTORY_BVH_BUILDER").is_some_and(|value| value == "1");
+    let screenprobe_four_rays = no_rt_without_bvh
         && victory_core::env::var_os("VICTORY_NATIVE60_SCREENPROBES_4RAYS").is_some_and(|value| value == "1");
     if screenprobe_four_rays {
         // 128 stock rays per tile scaled by 1/32 instead of 1/16.
         // Leave the title's layouts, pass enables, and history updates intact.
         replacement[0x08..0x0c].copy_from_slice(&0.03125f32.to_le_bytes());
     }
-    let screenprobe_single_layer = native60_without_bvh
+    let screenprobe_single_layer = no_rt_without_bvh
         && victory_core::env::var_os("VICTORY_NATIVE60_GI_SINGLE_LAYER").is_some_and(|value| value == "1");
     if screenprobe_single_layer {
         // Both history buffers are sized by the title from this field.

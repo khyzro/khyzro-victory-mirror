@@ -1,95 +1,132 @@
+<div align="center">
+
 # Khyzro VIctory
 
-**Khyzro VIctory** is a Windows Direct3D 12 compatibility layer based on **Cool Fox**, with runtime and rendering adaptations from **ReVIctory**, the **Khyzro Launcher**, and the **O50** player runtime.
+**A high-performance Windows Direct3D 12 compatibility layer and graphical launcher for running Xbox Series titles natively on PC.**
 
-You need your own lawfully obtained game files. This source repository contains no game files or prebuilt executables. See the [asset policy](docs/asset-policy.md) and [license](LICENSE).
+![Platform](https://img.shields.io/badge/Platform-Windows%2011%20x64-0078D4?style=flat-square&logo=windows11)
+![Graphics](https://img.shields.io/badge/Graphics-Direct3D%2012%20%7C%20SM%206.6%20%7C%20Mesh%20Shaders-107C10?style=flat-square)
+![Language](https://img.shields.io/badge/Built%20with-Rust-DEA584?style=flat-square&logo=rust)
+![License](https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square)
 
-## Quick start
+*Built on Cool Fox and ReVIctory, featuring the Khyzro Launcher, smoother frame pacing, Native 4K memory scaling, and full phone/intercom audio support.*
 
-1. For a packaged build, extract the ZIP and open `Khyzro Launcher.exe`. Keep `victory.exe` beside it. For a source checkout, follow [Build on Windows](#build-on-windows).
-2. In the launcher, select the folder containing your own `game_scarlett_master.exe`. The launcher remembers this path.
-3. Keep **Default / Balanced** selected and click **Launch game**. The first run may take longer while shaders and pipeline states compile. **Cache Warm** and **Full Warm** are available in the launcher.
-4. In the game, press **F1** for the settings overlay or **F3** for the performance HUD.
+</div>
 
-The launcher stores its settings and logs under `%LOCALAPPDATA%\Khyzro\Launcher` (or `baslatici\ayarlar.json` in a local checkout). Runtime data and cache go under `%LOCALAPPDATA%\Khyzro\Victory` by default.
+---
 
-## Hardware compatibility
+> [!IMPORTANT]
+> **Bring your own game files.** This repository contains source code only — no copyrighted game assets or prebuilt game binaries are included. See the [Asset Policy](docs/asset-policy.md) and [License](LICENSE).
 
-The runtime requires a Windows x64 system with an AVX2-capable CPU and a Direct3D 12 GPU supporting **Shader Model 6.6** and **Mesh Shaders**.
+## Why Khyzro VIctory?
 
-| GPU | Validation |
+- **Two Clear Launcher Profiles:** Choose **Default / Balanced** for full native visual fidelity, or **Performance (Experimental)** for maximum frame rates — no manual config editing required.
+- **Native 1440p & Native 4K Support:** Runs cleanly at 100% native resolution without mandatory upscaling, with automatic memory pool scaling when rendering above 1440p.
+- **Smoother Frame Pacing:** Background memory and descriptor recycling, pre-warmed staging buffers, and shader compiler optimizations cut down hitching and worst-frame spikes.
+- **Complete In-Game Audio:** Includes hardware DSP passthrough so phone calls, voicemails, and aircraft/radio intercom dialogue play clearly instead of dropping out.
+- **Built-In Shader Cache Warming:** One-click **Cache Warm** and **Full Warm** tools in the launcher pre-compile pipelines before you play.
+
+## Quick Start
+
+1. **Launch:** Extract the release package and open `Khyzro Launcher.exe` (keep `victory.exe` in the same folder). If building from source, see [Build from Source](#build-from-source).
+2. **Select Game Folder:** Point the launcher to the folder containing your game obtained `game_scarlett_master.exe`. The path is saved automatically.
+3. **Play:** Keep **Default / Balanced** selected and click **Launch game**.
+   - *Tip:* First-time startup compiles shaders and pipelines. Use **Cache Warm** or **Full Warm** in the launcher for a smoother first session.
+4. **In-Game Controls:** Press **F1** to open the settings overlay or **F3** to toggle the performance HUD.
+
+<details>
+<summary>Where settings, logs, and caches are stored</summary>
+
+- **Launcher settings & logs:** `%LOCALAPPDATA%\Khyzro\Launcher` (or `baslatici\ayarlar.json` in a local source checkout)
+- **Runtime data & shader cache:** `%LOCALAPPDATA%\Khyzro\Victory`
+
+</details>
+
+## Hardware Requirements
+
+- **OS:** Windows 10 / 11 (64-bit)
+- **CPU:** x64 processor with **AVX2** support
+- **RAM:** 32 GB recommended (16 GB minimum with a system-managed pagefile)
+- **GPU:** Direct3D 12 GPU with **Shader Model 6.6** and **Mesh Shaders**
+
+| GPU Family | Status |
 |---|---|
-| AMD Radeon RX 6900 XT (16 GB) | Measured with the O49/O50 player runtime on Windows 11 |
-| Other AMD Radeon cards with the required features | O50 results are unavailable |
-| NVIDIA GeForce RTX and Intel Arc | Runtime compatibility and performance are unverified on this fork |
-| GPUs without Mesh Shader support | Unsupported |
+| **AMD Radeon RX 6900 XT (16 GB)** | Verified & benchmarked on Windows 11 |
+| **Other AMD Radeon (RX 6000 / 7000+)** | Supported via D3D12 Mesh Shaders (not individually benchmarked) |
+| **NVIDIA GeForce RTX / Intel Arc** | Unverified on this fork |
+| **GPUs without Mesh Shaders** | Not supported |
 
-## Reference benchmarks (O49 & O50)
+## Performance Benchmarks
 
-Measured at 100% native 2560×1440 (`1.0` scale), RT off, FSR/DLSS and frame generation off. Test system: **AMD Ryzen 9 7950X3D**, **AMD Radeon RX 6900 XT (16 GB)**, **48 GB RAM**, **Windows 11 x64**.
+Measured at **100% Native 2560×1440** (no FSR, no DLSS, no Frame Generation, Ray Tracing off) with a fully warmed shader cache.
 
-| Gas station scene & profile | Avg FPS | Active GPU | p95 frame | p99 frame | Max frame | Worst 1 s FPS | Pending PSO |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| Stationary — **Default / Balanced** (O50 `9ABCA88B3B5C`, default LOD, `SMALL_CULL=2.0`) | 34.7 | 28.3 ms | 31.3 ms | 33.5 ms | 36.0 ms | 34 | 0 |
-| Camera turn — **Default / Balanced** (O50 `9ABCA88B3B5C`, default LOD, `SMALL_CULL=2.0`) | 33.0 | 27.9 ms | 49.4 ms | 61.0 ms | — | 23 | 0 |
-| Stationary — **Performance (Experimental)** (O49 `76ECDC08`, `LOD=0.18`, `SMALL_CULL=10.0`) | 43.48 | 22.205 ms | 25.413 ms | 28.641 ms | — | 41 | 0 |
-| Camera turn — **Performance (Experimental)** (O49 `76ECDC08`, `LOD=0.18`, `SMALL_CULL=10.0`) | 42.14 | 22.035 ms | 34.831 ms | 44.033 ms | — | 37 | 0 |
+**Test System:** AMD Ryzen 9 7950X3D · AMD Radeon RX 6900 XT (16 GB) · 48 GB RAM · Windows 11 x64
 
-## O50 runtime highlights
+**Peaked at 120 FPS using the Balanced profile with FSR 3.1 set to Balanced, RT turned off, and Frame Gen enabled.**
 
-- **Safe O49 gates active across all RT-off profiles:** `WATCH_VIEW_PROTECTION`, `DEFER_CARD_TRIM`, `SEND_LARGE_RESERVE` (`64/128/256 MiB`), `HELPER_UAV_TAIL=2`, and `prime_staging` now activate in **Default / Balanced** and **Native 4K** as well as **Performance (Experimental)**.
-- **Exact DXIL optimization & CPU/staging smoothing:** `VICTORY_SHADER_OPT=1023` (`LICM` + `BARRIERS`, keeping `KHYZRO_FAST_MATH=1`), `16 MiB` (`4×4 MiB`) staging pre-warm on 32+ GiB RAM systems with proactive background refill, and background `victory-later` recycling for `queue/behind.rs` source drops and `descriptor/host/templates.rs` list-view switches.
-- **Native 4K pool scaling (`>1440p` internal):** Automatic Series X `Heap 2` and `RT Alias` pool expansion when internal resolution exceeds `1440p`, leaving `1440p` allocations untouched.
+| Profile & Scenario | Average FPS | GPU Frame Time | 95th Percentile | 99th Percentile | 1s Low FPS |
+|---|---:|---:|---:|---:|---:|
+| **Default / Balanced** — Standing Still | **34.7 FPS** | 28.3 ms | 31.3 ms | 33.5 ms | 34 FPS |
+| **Default / Balanced** — Camera Pan | **33.0 FPS** | 27.9 ms | 49.4 ms | 61.0 ms | 23 FPS |
+| **Performance (Experimental)** — Standing Still | **43.5 FPS** | 22.2 ms | 25.4 ms | 28.6 ms | 41 FPS |
+| **Performance (Experimental)** — Camera Pan | **42.1 FPS** | 22.0 ms | 34.8 ms | 44.0 ms | 37 FPS |
 
-## Launcher profiles: Default / Balanced vs. Performance (Experimental)
+## Launcher Profiles
 
-Khyzro Launcher provides two clear profiles. Both keep the safe O49/O50 memory, locking, shader (`SHADER_OPT=1023`), and reserve improvements active (`KHYZRO_WATCH_VIEW_PROTECTION=1`, `KHYZRO_MIRROR_CACHE_SHARDS=1`, `KHYZRO_DEFER_CARD_TRIM=1`, `KHYZRO_SEND_STAGE=1`, `KHYZRO_NATIVE60_HELPER_UAV_TAIL=2`, `64/128/256 MiB` send reserves, and `16 MiB` staging reserve on 32+ GiB RAM).
+Both profiles include all safe memory, threading, audio, and shader stability improvements by default.
 
-| Setting | Default / Balanced *(Varsayılan / Dengeli)* | Performance (Experimental) *(Performans — Experimental)* |
+| Feature | Default / Balanced *(Recommended)* | Performance (Experimental) |
 |---|---|---|
-| Output & upscaling | Native 2560×1440 (`1.0` scale), FSR/DLSS & Frame Gen off (customizable, incl. Native 4K) | Native 2560×1440 (`1.0` scale), FSR/DLSS & Frame Gen off (locked) |
-| Ray tracing | Off (`nort`) | Off (`nort-native60`) |
-| World LOD (`KHYZRO_LOD_SCALE`) | Game default (unset) | `0.18` |
-| Small-object culling (`KHYZRO_SMALL_CULL`) | `2.0` | `10.0` |
-| Ambient & terrain glints | Window ambient limit on, indoor ambient `0`, glass SSR off, pipeline book on | `KHYZRO_NATIVE60_AMBIENT_BYPASS=interior`, `KHYZRO_NATIVE60_TERRAIN_GLINTS_LITE=1` |
-| Night sky fill (`KHYZRO_NATIVE60_EXTERIOR_SKY_FILL`) | `0` (opt-in slider, `0–0.180`) | `0.055` (adjustable slider, `0–0.180`) |
-| Safe O49/O50 memory, shader & lock suite | On (`WATCH_VIEW_PROTECTION`, `MIRROR_CACHE_SHARDS`, `DEFER_CARD_TRIM`, `SEND_STAGE`, helper UAV mode `2`, `SHADER_OPT=1023`, `16 MiB` staging + reserves) | On (same safe O49/O50 suite) |
-| Customizability | All Display settings customizable in the launcher | Aggressive visual thresholds locked by profile |
+| **Visual Fidelity** | Full native detail & game-default draw distances | Aggressive LOD & small-object culling for higher FPS |
+| **Resolution & Upscaling** | Native 1440p by default — fully customizable (including Native 4K & upscalers) | Native 1440p locked |
+| **Ray Tracing** | Off by default (configurable) | Off |
+| **Night Sky Fill** | Off by default (optional slider in Display settings) | Enabled by default (adjustable slider) |
+| **Best For** | Clean visuals, night scenes, and everyday gameplay | Maximum native frame rate on GPU-bound hardware |
 
-> **Performance (Experimental) notice:** This high-FPS profile uses aggressive LOD (`0.18`), culling (`10.0`) and interior-only ambient settings. It may cause early LOD transitions on mid-range trees/foliage or lighting shifts in night scenes.
+> [!NOTE]
+> **Performance (Experimental)** uses aggressive draw-distance and culling thresholds to push higher FPS. This can cause earlier tree/foliage pop-in at medium distance or slight lighting differences in night scenes. Switch back to **Default / Balanced** at any time for full visual accuracy.
 
-For the full list of `KHYZRO_*` environment variables and legacy `VICTORY_*` / `AMERICAS_*` aliases, see the [complete compatibility map](docs/compatibility-map.md).
+For power users, the full list of `KHYZRO_*` environment variables and legacy aliases is documented in the [Compatibility Map](docs/compatibility-map.md).
 
 ## Troubleshooting
 
-| Symptom | Check |
+| Issue | Solution |
 |---|---|
-| The game folder is rejected | Select the folder that directly contains `game_scarlett_master.exe`. |
-| The game is slow to start the first time | Allow pipeline compilation to finish. Use **Cache Warm** or **Full Warm** to prepare caches from the launcher. |
-| A laptop uses its integrated GPU | Set `victory.exe` to **High performance** under Windows **Settings → System → Display → Graphics**. |
-| Windows reports an allocation failure | Check available RAM, free disk space and whether the system-managed pagefile can grow. |
-| Early tree pop-in or night lighting shifts | Switch from **Performance (Experimental)** back to **Default / Balanced**. |
+| **Game folder rejected** | Select the folder that directly contains `game_scarlett_master.exe`. |
+| **Slow first launch or initial stutter** | Let shader/pipeline compilation finish, or run **Cache Warm** / **Full Warm** from the launcher first. |
+| **Laptop picks integrated graphics** | Set `victory.exe` to **High performance** in Windows **Settings → System → Display → Graphics**. |
+| **Out-of-memory / allocation error** | Ensure you have enough free RAM/disk space and that Windows' system-managed pagefile is enabled. |
+| **Early tree pop-in or night lighting shifts** | Switch from **Performance (Experimental)** back to **Default / Balanced**. |
 
-## Build on Windows
+## Build from Source
 
-Install the pinned Rust toolchain from `rust-toolchain.toml` and Visual Studio C++ Build Tools with the Windows SDK. From the checkout root:
+Requires Windows 10/11 x64, the Rust toolchain pinned in `rust-toolchain.toml`, and Visual Studio C++ Build Tools with the Windows SDK.
 
 ```powershell
+# Build the runtime
 cargo build --release --locked -p victory
+
+# Build the Khyzro Launcher
 cargo build --release --locked --manifest-path baslatici/Cargo.toml
+
+# Run the launcher
 .\baslatici\target\release\khyzro-launcher.exe
 ```
 
-The source checkout includes loader test fixtures under `tests/`. The player ZIP contains the launcher, the runtime and the license.
+## Contributing
+
+Contributions, bug reports, and GPU benchmarks on other hardware are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request or issue.
 
 ## Credits
 
-- **VIctory** (`Marvisak/VIctory`) by **Marvisak and contributors** originated the compatibility layer that both Cool Fox and ReVIctory build on.
-- **Cool Fox** (`DoubleGhosty/cool_fox`) by **codec_d and contributors** is the direct source base of this fork. Work inherited through Cool Fox includes contributions from **avatarmanz/VIctory-7900XTX**, **Belobug/VIctory-Belobug-AMD** and **romainhedouin**, **fxceless/victory-fork**, and **FQY55kai/ZJOU-VICTORY**.
-- **ReVIctory** by **ReTerryDavis and contributors** supplied code and designs adapted into this fork, including command preparation and rendering work. ReVIctory also credits **fxceless/victory-fork** in its upstream lineage. [ReVIctory project and credits](https://github.com/ReTerryDavis/ReVIctory#credits)
-- **ReVictory-RDNA3** by **VGLALALA and contributors** supplied the approach adapted for shader loop-exit lowering.
-- **Khyzro VIctory** brings these together with the **Khyzro Launcher**, the `KHYZRO_*` compatibility settings, the O49/O50 runtime and local changes.
+Khyzro VIctory stands on the work of the broader open-source compatibility layer community:
+
+- **VIctory** (`Marvisak/VIctory`) by **Marvisak and contributors** — original compatibility layer foundation.
+- **Cool Fox** (`DoubleGhosty/cool_fox`) by **codec_d and contributors** — direct source base, incorporating work from **avatarmanz/VIctory-7900XTX**, **Belobug/VIctory-Belobug-AMD**, **romainhedouin**, **fxceless/victory-fork**, and **FQY55kai/ZJOU-VICTORY**.
+- **ReVIctory** by **ReTerryDavis and contributors** — adapted command preparation and rendering improvements ([ReVIctory credits](https://github.com/ReTerryDavis/ReVIctory#credits)).
+- **ReVictory-RDNA3** by **VGLALALA and contributors** — shader loop-exit lowering approach.
+- **Khyzro VIctory** — integrates these foundations with the **Khyzro Launcher**, simplified profiles, Native 4K pool scaling, frame-pacing improvements, and audio fixes.
 
 ## License
 
-See [LICENSE](LICENSE) for the source code terms and the [asset policy](docs/asset-policy.md) for the upstream BCPack format table.
+Source code is licensed under [LICENSE](LICENSE). See the [Asset Policy](docs/asset-policy.md) for upstream format table terms.

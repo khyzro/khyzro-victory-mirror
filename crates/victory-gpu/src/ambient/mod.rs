@@ -367,8 +367,7 @@ fn native60_gi_fast() -> bool {
 fn native60_ao_rotate() -> bool {
     static ENABLED: OnceLock<bool> = OnceLock::new();
     *ENABLED.get_or_init(|| {
-        crate::switch::on("VICTORY_NATIVE60_AO_ROTATE")
-            && victory_core::env::var("VICTORY_RT_PRESET").is_ok_and(|v| v.trim().eq_ignore_ascii_case("nort-native60"))
+        !crate::memory::rt_enabled() && crate::switch::on("VICTORY_NATIVE60_AO_ROTATE")
     })
 }
 
@@ -392,9 +391,7 @@ fn native60_gi_tile_cache() -> bool {
 fn native60_ambient_r9_fast() -> bool {
     static ENABLED: OnceLock<bool> = OnceLock::new();
     *ENABLED.get_or_init(|| {
-        crate::switch::on("VICTORY_NATIVE60_AMBIENT_R9_FAST")
-            && !crate::memory::rt_enabled()
-            && victory_core::env::var("VICTORY_RT_PRESET").is_ok_and(|v| v.trim().eq_ignore_ascii_case("nort-native60"))
+        crate::switch::on("VICTORY_NATIVE60_AMBIENT_R9_FAST") && !crate::memory::rt_enabled()
     })
 }
 
@@ -402,7 +399,6 @@ fn native60_caustics_lite() -> bool {
     static ENABLED: OnceLock<bool> = OnceLock::new();
     *ENABLED.get_or_init(|| {
         !crate::memory::rt_enabled()
-            && victory_core::env::var("VICTORY_RT_PRESET").is_ok_and(|v| v.trim().eq_ignore_ascii_case("nort-native60"))
             && victory_core::env::var_os("VICTORY_NATIVE60_CAUSTICS_LITE").map_or_else(
                 || native60_ambient_bypass() == Native60AmbientBypass::ExteriorLite,
                 |value| value != "0",
@@ -458,7 +454,6 @@ fn native60_ambient_half() -> bool {
         crate::switch::on("VICTORY_NATIVE60_AMBIENT_HALF")
             && !crate::memory::rt_enabled()
             && !crate::host::native_q2()
-            && victory_core::env::var("VICTORY_RT_PRESET").is_ok_and(|v| v.trim().eq_ignore_ascii_case("nort-native60"))
     })
 }
 
@@ -1097,8 +1092,9 @@ fn make(device: &ID3D12Device, buffer: impl Fn(u64) -> Option<ID3D12Resource>) -
         let filter = ambient_filter();
         let lite_define = if lite { "\n#define NATIVE60_CAUSTICS_LITE" } else { "" };
         let fill_define = if native_sky_fill || sky_fill != 0 { "\n#define EXTERIOR_SKY_FILL" } else { "" };
+        let r9_define = if native60_ambient_r9_fast() { "\n#define NATIVE60_AMBIENT_R9_FAST" } else { "" };
         match crate::host::compile(
-            &format!("#define {raise_ext_define}{lite_define}{fill_define}\n#define AMBIENT_FILTER {filter}\n{SOURCE_EXT}"),
+            &format!("#define {raise_ext_define}{lite_define}{fill_define}{r9_define}\n#define AMBIENT_FILTER {filter}\n{SOURCE_EXT}"),
             s!("raise_ext"),
             s!("cs_5_1"),
         )

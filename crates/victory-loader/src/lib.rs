@@ -52,6 +52,7 @@ pub mod detail;
 mod graphics_settings;
 pub mod resource_memory;
 pub mod rt_preset;
+pub mod text_hook;
 pub mod title_quality;
 #[cfg(windows)]
 mod windows;

@@ -52,6 +52,9 @@ use super::{
     successors,
 };
 
+pub use super::opt_p1::opt_p1;
+pub use super::opt_p2::opt_p2;
+
 /// Dead-code elimination.
 pub const DEAD: u32 = 1;
 /// Constants folded, identities removed.
@@ -149,18 +152,18 @@ enum Key {
 
 /// The blocks reached from the entry, each after the blocks that dominate
 /// it, and each block's children in the dominator tree.
-struct Tree {
-    order: Vec<usize>,
+pub(super) struct Tree {
+    pub(super) order: Vec<usize>,
     children: Vec<Vec<usize>>,
     /// Per block: the reached blocks that branch to it, once per edge.
-    preds: Vec<Vec<usize>>,
+    pub(super) preds: Vec<Vec<usize>>,
     /// Immediate dominator per block (`usize::MAX` if unreachable; `0` for
     /// the entry).
-    idom: Vec<usize>,
+    pub(super) idom: Vec<usize>,
 }
 
 /// Whether block `a` dominates block `b` in the dominator tree `idom`.
-fn dominates(idom: &[usize], a: usize, b: usize) -> bool {
+pub(super) fn dominates(idom: &[usize], a: usize, b: usize) -> bool {
     if a >= idom.len() || b >= idom.len() || idom[a] == usize::MAX || idom[b] == usize::MAX {
         return false;
     }
@@ -349,7 +352,7 @@ fn signed(bits: u32, x: u64) -> i64 {
 }
 
 /// What `v` stands for after the replacements so far.
-fn resolve(repl: &[Option<V>], mut v: V) -> V {
+pub(super) fn resolve(repl: &[Option<V>], mut v: V) -> V {
     while let V::Inst(i) = v {
         match repl[i as usize] {
             Some(r) => v = r,
@@ -360,7 +363,7 @@ fn resolve(repl: &[Option<V>], mut v: V) -> V {
 }
 
 /// Replaces every value `op` reads by `f` of it.
-fn map_operands(op: &mut Op, mut f: impl FnMut(V) -> V) {
+pub(super) fn map_operands(op: &mut Op, mut f: impl FnMut(V) -> V) {
     match op {
         Op::Bin(_, a, b) | Op::Cmp(_, a, b) | Op::Store(a, b) | Op::AtomicRmw(_, a, b) => {
             *a = f(*a);
@@ -420,6 +423,8 @@ pub(super) fn effect(f: &Func) -> Effect {
 impl Module {
     /// Runs the clean-up passes named in `passes` ([`ALL`]: every one).
     pub fn optimise(&mut self, passes: u32) {
+        let p1 = opt_p1();
+        let p2 = opt_p2();
         if passes & (FOLD | REUSE | FACTS | LOADS | DOM_LOADS | LICM | BARRIERS) != 0 {
             // Values merged in one round can make two joins the same in
             // the next (a loop's registers that only go round), and a
@@ -435,6 +440,15 @@ impl Module {
                 if passes & FOLD != 0 {
                     changed |= self.prune();
                 }
+                if p1 {
+                    changed |= self.simplify_cfg();
+                    changed |= self.remove_guarded_selects();
+                    changed |= self.narrow_guarded_selects();
+                    changed |= self.simplify_select_trees();
+                }
+                if p2 {
+                    changed |= self.fold_uniform_wave_reads();
+                }
                 // Barriers first: fewer of them let LOADS and REUSE see
                 // more; then the loop clean-up over the result.
                 if passes & BARRIERS != 0 {
@@ -447,6 +461,14 @@ impl Module {
                     break;
                 }
             }
+        }
+        if p1 {
+            self.merge_linear_blocks();
+            self.retype_float_joins();
+            self.narrow_raw_loads();
+        }
+        if p2 && self.fold_uniform_wave_reads() && passes & FOLD != 0 {
+            let _ = self.merge(FOLD);
         }
         if passes & DEAD != 0 {
             self.drop_dead();
@@ -477,7 +499,7 @@ impl Module {
         seen
     }
 
-    fn dominator_tree(&self) -> Tree {
+    pub(super) fn dominator_tree(&self) -> Tree {
         let n = self.blocks.len();
         let succs = |b: usize| successors(self.blocks[b].term);
         // Reverse postorder, as `write` lays the blocks out.
@@ -1116,7 +1138,7 @@ impl Module {
         }
     }
 
-    fn int_bits(&self, ty: Ty) -> Option<u32> {
+    pub(super) fn int_bits(&self, ty: Ty) -> Option<u32> {
         match self.types[ty.0 as usize] {
             TypeDef::Int(bits) => Some(bits),
             _ => None,
@@ -2690,6 +2712,10 @@ impl Module {
         entry
     }
 
+    pub(super) fn is_raw_srv_load(&self, i: u32) -> bool {
+        self.raw_srv_key(i, 0).is_some()
+    }
+
     fn raw_srv_key(&self, i: u32, region: usize) -> Option<Key> {
         let Op::Call(f, args) = &self.insts[i as usize].op else {
             return None;
@@ -2983,7 +3009,7 @@ impl Module {
     }
 
     /// Whether instruction `i` must stay whatever reads it.
-    fn has_effect(&self, effects: &[Effect], i: u32) -> bool {
+    pub(super) fn has_effect(&self, effects: &[Effect], i: u32) -> bool {
         match &self.insts[i as usize].op {
             Op::Store(..) | Op::AtomicRmw(..) | Op::CmpXchg(..) => true,
             Op::Call(f, _) => effects[*f as usize] == Effect::Writes,
