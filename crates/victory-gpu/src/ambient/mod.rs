@@ -1272,11 +1272,22 @@ pub(crate) struct Views {
 pub(crate) fn helper_uav_tail() -> bool {
     static ENABLED: OnceLock<bool> = OnceLock::new();
     *ENABLED.get_or_init(|| {
-        victory_core::env::var_os("VICTORY_NATIVE60_HELPER_UAV_TAIL")
-            .map_or_else(victory_core::config::native_1440p60_defaults, |value| value != "0")
-            && !crate::memory::rt_enabled()
-            && victory_core::env::var("VICTORY_RT_PRESET")
-                .is_ok_and(|preset| preset.trim().eq_ignore_ascii_case("nort-native60"))
+        let requested = victory_core::env::var_os("VICTORY_NATIVE60_HELPER_UAV_TAIL");
+        let on = !crate::memory::rt_enabled()
+            && requested.as_deref().map_or_else(
+                || {
+                    victory_core::config::native_1440p60_defaults()
+                        && victory_core::env::var("VICTORY_RT_PRESET")
+                            .is_ok_and(|preset| preset.trim().eq_ignore_ascii_case("nort-native60"))
+                },
+                |value| value != "0",
+            );
+        if on {
+            let source = if requested.is_some() { "environment" } else { "profile" };
+            let mode = if extended_helper_uav_tail() { 2 } else { 1 };
+            tracing::info!(target: "victory::passes", source, mode, "helper UAV tail barrier narrowing enabled");
+        }
+        on
     })
 }
 

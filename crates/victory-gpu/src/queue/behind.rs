@@ -56,7 +56,7 @@ pub(super) trait Work: Send {
     /// What has to be met before it goes.
     type Ask;
     /// Owners of the original folded work that may be dropped after publication.
-    type FoldedSources;
+    type FoldedSources: Send + 'static;
     fn ask(&self) -> Option<Self::Ask>;
     fn met(ask: &Self::Ask) -> bool;
     #[cfg(feature = "diagnostics")]
@@ -565,7 +565,7 @@ impl<W: Work> Lane<W> {
         phase.next("fold: release sources outside lane");
         #[cfg(feature = "diagnostics")]
         phase.args(number, queue as u64);
-        drop(sources);
+        crate::host::later(move || drop(sources));
     }
 
     /// Puts `entry` back at its place: before the first entry that came
@@ -2045,6 +2045,14 @@ mod tests {
         static DONE: std::cell::RefCell<Vec<bool>> = const { std::cell::RefCell::new(Vec::new()) };
     }
 
+    fn flush_later() {
+        let (done, wait) = std::sync::mpsc::channel();
+        crate::host::later(move || {
+            let _ = done.send(());
+        });
+        wait.recv_timeout(Duration::from_secs(5)).unwrap();
+    }
+
     /// Waiting for ahead preparation and releasing the folded source both
     /// happen outside the lock, for the first submission and for a submission
     /// taken along with it.
@@ -2054,7 +2062,12 @@ mod tests {
         let lane = Arc::new(Lane::new());
         lane.push(1, [T::Folded("a", log.clone(), lane.clone(), None), T::Folded("b", log.clone(), lane.clone(), None)]);
         look(&lane);
-        assert_eq!(*log.lock().unwrap(), ["a free", "a drop free", "b free", "b drop free", "a+b"]);
+        flush_later();
+        let events = log.lock().unwrap().clone();
+        let lane_events: Vec<&str> = events.iter().filter(|e| !e.ends_with("drop free")).map(String::as_str).collect();
+        assert_eq!(lane_events, ["a free", "b free", "a+b"]);
+        assert!(events.iter().any(|e| e == "a drop free"));
+        assert!(events.iter().any(|e| e == "b drop free"));
     }
 
     #[test]
@@ -2080,8 +2093,12 @@ mod tests {
                 release.send(()).unwrap();
                 worker.join().unwrap();
             });
+            flush_later();
             let first = if joined { "before+fold" } else { "fold" };
-            assert_eq!(*log.lock().unwrap(), ["fold free", "fold drop free", first, "other", "append"]);
+            let events = log.lock().unwrap().clone();
+            let lane_events: Vec<&str> = events.iter().filter(|e| !e.ends_with("drop free")).map(String::as_str).collect();
+            assert_eq!(lane_events, ["fold free", first, "other", "append"]);
+            assert!(events.iter().any(|e| e == "fold drop free"));
             assert!(!lane.has_wait(1));
             assert_eq!(value(signal), 1);
         }

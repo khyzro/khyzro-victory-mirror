@@ -302,6 +302,10 @@ fn park_list_views(views: ListViews) -> Option<ListViews> {
     parked.by_recording.remove(&evict)
 }
 
+/// Caps deferred switch-path recycles so queued descriptor heaps stay bounded.
+const SWITCH_RECYCLE_LIMIT: usize = 32;
+static SWITCH_RECYCLE_QUEUED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 /// Clearing can release driver resources. Call with no park or pool lock held.
 fn recycle_list_views(mut views: ListViews) {
     views.clear();
@@ -311,13 +315,28 @@ fn recycle_list_views(mut views: ListViews) {
     }
 }
 
+fn recycle_list_views_deferred(views: ListViews) {
+    use std::sync::atomic::Ordering;
+    let reserved = SWITCH_RECYCLE_QUEUED
+        .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| (n < SWITCH_RECYCLE_LIMIT).then_some(n + 1))
+        .is_ok();
+    if reserved {
+        crate::host::later(move || {
+            recycle_list_views(views);
+            SWITCH_RECYCLE_QUEUED.fetch_sub(1, Ordering::AcqRel);
+        });
+    } else {
+        recycle_list_views(views);
+    }
+}
+
 /// The views of `recording` for this thread, `held` (another recording's,
 /// or none) put down.
 pub(super) fn switch_list_views(held: Option<ListViews>, recording: u64) -> Option<ListViews> {
     #[cfg(feature = "diagnostics")]
     let _scope = crate::list::thin::long_ops::Span::begin("ListViewsSwitch", false);
     if let Some(stale) = held.and_then(park_list_views) {
-        recycle_list_views(stale);
+        recycle_list_views_deferred(stale);
     }
     let found = parked_shard(recording)
         .lock()

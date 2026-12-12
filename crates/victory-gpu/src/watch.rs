@@ -5741,13 +5741,14 @@ pub(crate) fn block_state(at: usize) -> String {
 static GUARD_WRITABLE: Bits = Bits::new();
 
 fn watch_view_protection() -> bool {
-    if !victory_core::config::native_1440p60_defaults() {
-        return false;
-    }
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
         let requested = victory_core::env::var_os("VICTORY_WATCH_VIEW_PROTECTION");
-        let on = requested.as_deref().is_none_or(|value| value != "0")
+        let allowed = match requested.as_deref() {
+            Some(value) => value != "0" && !crate::memory::rt_enabled(),
+            None => victory_core::config::native_1440p60_defaults(),
+        };
+        let on = allowed
             && !crate::switch::on("VICTORY_COLOR_READ_SAMPLE")
             && !crate::switch::on("VICTORY_SERIES_X_BUFFER_SAMPLE");
         if on {

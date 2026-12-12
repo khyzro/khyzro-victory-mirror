@@ -973,13 +973,11 @@ static DEFERRED_CARD_TRIM: Mutex<DeferredCardTrim> = Mutex::new(DeferredCardTrim
 
 pub(crate) fn deferred_card_trim_enabled() -> bool {
     static OVERRIDE: std::sync::OnceLock<Option<bool>> = std::sync::OnceLock::new();
-    if !victory_core::config::native_1440p60_defaults() {
-        return false;
-    }
     let override_value = *OVERRIDE.get_or_init(|| {
         victory_core::env::var_os("VICTORY_NATIVE60_DEFER_CARD_TRIM").map(|v| v == "1")
     });
-    let on = override_value.unwrap_or(true);
+    let on = !crate::memory::rt_enabled()
+        && override_value.unwrap_or_else(victory_core::config::native_1440p60_defaults);
     if on {
         static NOTED: std::sync::Once = std::sync::Once::new();
         NOTED.call_once(|| {

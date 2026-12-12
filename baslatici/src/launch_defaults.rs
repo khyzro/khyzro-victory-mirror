@@ -56,7 +56,7 @@ pub(crate) const DEFAULTS: &[(&str, &str)] = &[
     ("VICTORY_RT_PRESET", "nort"),
     ("VICTORY_SCRATCH_CARD", "1"),
     ("VICTORY_SEND_STAGE", "1"),
-    ("VICTORY_SHADER_OPT", "255"),
+    ("VICTORY_SHADER_OPT", "1023"),
     ("VICTORY_SKIP_BINK", "intro"),
     ("VICTORY_SKIP_FORWARD", "1"),
     ("VICTORY_SOFT_PAGES", "1"),

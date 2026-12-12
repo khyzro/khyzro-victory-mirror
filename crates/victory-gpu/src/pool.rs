@@ -79,8 +79,18 @@ const STAGING_KEPT: usize = 3;
 /// rested for [`REST`] (some 85 MB uploaded a second).
 const STAGING_TRIMMED: usize = 2;
 
+/// Whether the startup staging reserve is enabled (either via the O49 profile
+/// or explicitly via `KHYZRO_SHARED_8M_RESERVE=1` / `VICTORY_SHARED_8M_RESERVE=1`).
+fn staging_reserve_enabled() -> bool {
+    !crate::memory::rt_enabled()
+        && (victory_core::config::native_1440p60_defaults() || crate::switch::on("VICTORY_SHARED_8M_RESERVE"))
+}
+
 /// How many empty blocks of staging buffers are kept.
 fn staging_kept() -> usize {
+    if staging_reserve_enabled() && !crate::residency::limited_host_ram() {
+        return 4;
+    }
     if crate::vram::trim_idle() { STAGING_TRIMMED } else { STAGING_KEPT }
 }
 
@@ -1226,14 +1236,17 @@ fn make_staging_block(host: &crate::host::Host) -> Option<Upload> {
     Some(Upload(buffer, data))
 }
 
-/// Warm two blocks within the normal idle allowance before title uploads.
+static STAGING_REFILL_IN_FLIGHT: AtomicBool = AtomicBool::new(false);
+
+/// Warm startup staging blocks within the normal idle allowance before title uploads.
 pub(crate) fn prime_staging(host: &crate::host::Host) {
-    if !on() || !victory_core::config::native_1440p60_defaults() || crate::memory::rt_enabled() {
+    if !on() || !staging_reserve_enabled() {
         return;
     }
     crate::commit::sample();
     let _growth = lock(&STAGING_GROWTH);
-    let limit = 2.min(staging_kept());
+    let target = if crate::residency::limited_host_ram() { 2 } else { 4 };
+    let limit = target.min(staging_kept());
     let mut ready = 0;
     while ready < limit
         && !crate::commit::low()
@@ -1247,12 +1260,66 @@ pub(crate) fn prime_staging(host: &crate::host::Host) {
         lock(&STAGING).add(block, Ripe::ALL.started);
         ready += 1;
     }
-    tracing::info!(ready, bytes = ready as u64 * STAGING_BLOCK, "startup texture staging reserve");
+    let source = if crate::switch::on("VICTORY_SHARED_8M_RESERVE") { "environment" } else { "profile" };
+    tracing::info!(source, ready, bytes = ready as u64 * STAGING_BLOCK, "startup texture staging reserve");
+}
+
+fn maybe_refill_staging_async(retry_at: u64) {
+    if !staging_reserve_enabled()
+        || now() < retry_at
+        || crate::commit::low()
+        || crate::residency::pressured()
+        || crate::residency::critical_commit()
+        || crate::residency::upload_refused()
+    {
+        return;
+    }
+    let Some(host) = crate::host::host() else {
+        return;
+    };
+    if STAGING_REFILL_IN_FLIGHT
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        return;
+    }
+    crate::host::later(move || {
+        struct Guard;
+        impl Drop for Guard {
+            fn drop(&mut self) {
+                STAGING_REFILL_IN_FLIGHT.store(false, Ordering::Release);
+            }
+        }
+        let _guard = Guard;
+        let _growth = lock(&STAGING_GROWTH);
+        let tick = now();
+        let (empty, retry_growth_at) = {
+            let pool = lock(&STAGING);
+            (pool.empty_blocks(), pool.retry_growth_at)
+        };
+        if empty > 0
+            || tick < retry_growth_at
+            || crate::commit::low()
+            || crate::residency::pressured()
+            || crate::residency::critical_commit()
+            || crate::residency::upload_refused()
+            || !crate::residency::allow_staging_growth(false)
+        {
+            return;
+        }
+        let block = make_staging_block(host);
+        let mut pool = lock(&STAGING);
+        if let Some(block) = block {
+            pool.add(block, Ripe::ALL.started);
+        } else {
+            pool.retry_growth_at = tick.saturating_add(500);
+        }
+    });
 }
 
 fn take_staging(bytes: u64) -> Option<(Piece, Upload, bool)> {
     let mut released = Vec::new();
-    let taken = {
+    let (taken, needs_refill, retry_at) = {
         #[cfg(feature = "diagnostics")]
         let wait = crate::list::thin::long_ops::Span::staging("StagingPoolWait");
         let mut pool = lock(&STAGING);
@@ -1266,9 +1333,14 @@ fn take_staging(bytes: u64) -> Option<(Piece, Upload, bool)> {
         } else {
             pool.free_rested(tick);
         }
-        pool.find_room(bytes, 512, Ripe::ALL).and_then(|(i, start)| pool.taken(i, start, bytes))
+        let taken = pool.find_room(bytes, 512, Ripe::ALL).and_then(|(i, start)| pool.taken(i, start, bytes));
+        let needs_refill = taken.is_some() && pool.empty_blocks() == 0;
+        (taken, needs_refill, pool.retry_growth_at)
     };
     release_staging(released);
+    if needs_refill {
+        maybe_refill_staging_async(retry_at);
+    }
     taken
 }
 

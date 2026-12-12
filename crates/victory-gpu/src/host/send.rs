@@ -114,10 +114,19 @@ fn large_reserve_on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
         let native = victory_core::config::native_1440p60_defaults();
-        (native || crate::memory::rt_enabled())
-            && !on_card()
+        let requested = victory_core::env::var_os("VICTORY_SEND_LARGE_RESERVE");
+        let on = !on_card()
             && !crate::residency::limited_host_ram()
-            && victory_core::env::var_os("VICTORY_SEND_LARGE_RESERVE").map_or(native, |value| value != "0")
+            && requested.as_deref().map_or(native, |value| value != "0");
+        if on {
+            let source = if requested.is_some() { "environment" } else { "profile" };
+            tracing::info!(
+                target: "victory::send_snapshot",
+                source,
+                "large send snapshot reserve enabled (64/128/256 MiB)"
+            );
+        }
+        on
     })
 }
 
