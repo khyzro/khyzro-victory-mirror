@@ -29,8 +29,8 @@ impl Runner {
 
     pub(crate) fn label(self, language: Language) -> &'static str {
         match self {
-            Self::Player => language.tr("Player build", "Oyuncu sürümü"),
-            Self::WaterCandidate => language.tr("Water fix build", "Su düzeltmeli sürüm"),
+            Self::Player => language.tr("Standard", "Standart"),
+            Self::WaterCandidate => language.tr("Older test build", "Eski deneme sürümü"),
         }
     }
 
@@ -120,7 +120,7 @@ impl Profile {
             Self::Default => language.tr("Default / Balanced", "Varsayılan / Dengeli"),
             Self::Native1440p60 => language.tr(
                 "Performance (Experimental)",
-                "Performans (Experimental)",
+                "Performans (Deneysel)",
             ),
             Self::PerformanceTest => language.tr("Performance · 75%", "Performans · %75"),
             Self::Performance67Test => language.tr("Performance · 67%", "Performans · %67"),
@@ -134,12 +134,12 @@ impl Profile {
     pub(crate) fn description(self, language: Language) -> &'static str {
         match self {
             Self::Default => language.tr(
-                "Balanced Native 2560×1440 (1.0 scale, FSR/FG off) with safe O49 memory and lock improvements. Uses game default LOD and 2.0 small-object culling.",
-                "Güvenli O49 bellek ve kilit iyileştirmeleriyle dengeli Doğal 2560×1440 (1,0 ölçek, FSR/FG kapalı). Oyun varsayılan LOD ve 2,0 küçük nesne eleme kullanır.",
+                "The best-looking choice, and the one to start with. Native 2560×1440 with the game's own detail unless you change it on the Display page.",
+                "En iyi görüntüyü verir, başlamak için bunu seç. Görüntü sayfasında değiştirmedikçe doğal 2560×1440 çözünürlük ve oyunun kendi detayı kullanılır.",
             ),
             Self::Native1440p60 => language.tr(
-                "High-FPS experimental Native 1440p profile (LOD 0.18, small-object culling 10.0, interior ambient, terrain glints lite). Ray tracing, FSR and frame generation are off.",
-                "Yüksek FPS odaklı deneysel Doğal 1440p profili (LOD 0,18, küçük nesne eleme 10,0, iç mekân ambient, hafif arazi parıltısı). RT, FSR ve kare üretimi kapalı.",
+                "Higher FPS at 2560×1440 with less distant detail and simpler lighting. Resolution and detail are fixed. Ray tracing, FSR and frame generation are off.",
+                "2560×1440'ta daha yüksek FPS verir, uzak detaylar azalır ve ışık sadeleşir. Çözünürlük ve detay sabittir. Işın izleme, FSR ve kare üretimi kapalıdır.",
             ),
             Self::PerformanceTest => language.tr("75% render scale with lower sun shadow quality.", "İç çözünürlük %75. Güneş gölgelerinin kalitesi düşer."),
             Self::Performance67Test => language.tr("67% render scale with lower-quality shadows and ambient lighting.", "İç çözünürlük %67. Gölgeler ve ortam ışığı daha düşük kalitede."),
@@ -151,8 +151,8 @@ impl Profile {
     pub(crate) fn warning(self, language: Language) -> Option<&'static str> {
         match self {
             Self::Native1440p60 => Some(language.tr(
-                "Experimental high-FPS profile: May cause early LOD transitions on mid-range trees or lighting shifts in night scenes.",
-                "Deneysel yüksek FPS profili: Gece sahnelerinde ve orta mesafe ağaçlarda erken LOD geçişi veya ışık sapması oluşturabilir.",
+                "Trees and objects may visibly change as you get closer, and night scenes may look different.",
+                "Ağaçlar ve nesneler yaklaştıkça gözle görülür biçimde değişebilir, gece sahneleri farklı görünebilir.",
             )),
             _ => None,
         }

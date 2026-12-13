@@ -26,13 +26,13 @@ impl Stage {
     fn label(self, language: Language) -> &'static str {
         match self {
             Self::UsedPipelines => language.tr(
-                "Preparing previously used PSOs",
-                "Kullanılmış PSO’lar hazırlanıyor",
+                "Preparing shaders from earlier sessions",
+                "Önceki oturumların shader'ları hazırlanıyor",
             ),
             Self::Shaders => language.tr("Translating shaders", "Shader’lar çevriliyor"),
             Self::AllPipelines => language.tr(
-                "Preparing cataloged PSOs",
-                "Katalogdaki PSO’lar hazırlanıyor",
+                "Preparing every known shader",
+                "Bilinen bütün shader'lar hazırlanıyor",
             ),
         }
     }
@@ -219,8 +219,8 @@ impl Job {
             detail: self
                 .language
                 .tr(
-                    "Warmup complete. See the log for prepared and skipped entries.",
-                    "Hazırlık tamamlandı. Hazırlanan ve atlanan kayıtlar günlükte.",
+                    "Done. The shaders are ready.",
+                    "Tamamlandı. Shader'lar hazır.",
                 )
                 .into(),
         }))

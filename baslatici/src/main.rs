@@ -102,12 +102,17 @@ const BUFFER_VRAM: &[(&str, Text)] = &[
     ("1024", Text("Up to 1 GB", "1 GB'a kadar")),
     ("512", Text("Up to 512 MB", "512 MB'a kadar")),
 ];
+const EXTRA_VRAM: &[(&str, Text)] = &[
+    ("0", Text("Off", "Kapalı")),
+    ("1024", Text("Up to 1 GB more", "1 GB'a kadar ek")),
+    ("2048", Text("Up to 2 GB more", "2 GB'a kadar ek")),
+];
 const FSR: &[(&str, Text)] = &[
     (
         "0",
         Text(
-            "Off (in-game upscaler)",
-            "Kapalı (oyunun kendi ölçekleyicisi)",
+            "Off",
+            "Kapalı",
         ),
     ),
     ("quality", Text("FSR Quality", "FSR Kalite")),
@@ -126,71 +131,71 @@ const RT: &[(&str, Text)] = &[
     (
         "nort",
         Text(
-            "Off (faster non-RT lighting)",
-            "Kapalı (RT'siz GI tablosu, en hızlı)",
+            "Off (fastest)",
+            "Kapalı (en hızlı)",
         ),
     ),
-    ("off", Text("On · game default", "Açık: oyunun kendi ayarı")),
-    ("balanced", Text("On · balanced", "Açık: dengeli")),
-    ("performance", Text("On · performance", "Açık: performans")),
+    ("off", Text("On · game default", "Açık · oyunun ayarı")),
+    ("balanced", Text("On · balanced", "Açık · dengeli")),
+    ("performance", Text("On · faster", "Açık · daha hızlı")),
 ];
 const LEGACY: &[(&str, Text)] = &[
     (
         "plain",
         Text(
-            "Plain multiply (fast, 0×∞ = NaN)",
-            "plain: düz çarpım (hızlı, 0×∞ = NaN)",
+            "Fast (recommended)",
+            "Hızlı (önerilen)",
         ),
     ),
     (
         "data",
         Text(
-            "Console rule, assumes finite input data",
-            "data: konsol kuralı, okunan veri sonlu sayılır",
+            "Balanced",
+            "Dengeli",
         ),
     ),
     (
         "exact",
         Text(
-            "Console rule, checks every multiply",
-            "exact: konsol kuralı, her çarpımda kontrol",
+            "Exact (slowest)",
+            "Tam (en yavaş)",
         ),
     ),
 ];
 const SUBMIT_PREP: &[(&str, Text)] = &[
     (
         "full",
-        Text("Full early preparation", "full: erken hazırlık açık"),
+        Text("On", "Açık"),
     ),
-    ("0", Text("Off", "kapalı")),
+    ("0", Text("Off", "Kapalı")),
 ];
 const SKIP_BINK: &[(&str, Text)] = &[
     (
         "intro",
-        Text("Intro videos only", "Yalnız açılış videoları"),
+        Text("Skip the startup logos", "Açılış logolarını atla"),
     ),
     (
         "0",
-        Text("None (play all videos)", "Hiçbiri (videolar oynar)"),
+        Text("Play all videos", "Bütün videoları oynat"),
     ),
 ];
 const CACHE_ITEMS: &[Item] = &[
     item(
         "VICTORY_PIPELINE_BOOK",
-        Text("Record new PSOs", "Yeni PSO’ları kaydet"),
+        Text("Remember new shaders", "Yeni shader'ları kaydet"),
         Text(
-            "Adds pipeline descriptions encountered during gameplay to the catalog for future warmups.",
-            "Oyun sırasında karşılaşılan yeni pipeline tanımlarını ilerideki warm işlemleri için kataloğa ekler.",
+            "Notes the shaders you meet while playing, so that the next preparation can include them. Keep it on.",
+            "Oynarken karşılaşılan shader'ları not eder, sonraki hazırlık bunları da kapsar. Açık kalsın.",
         ),
         Kind::Toggle,
         "0",
     ),
     item(
         "VICTORY_LIBRARY_MAP",
-        Text("Memory-map the PSO library", "PSO arşivini dosyaya eşle"),
+        Text("Read the shader archive from disk", "Shader arşivini diskten oku"),
         Text(
-            "When off, the pipeline library is read into RAM. The build with the water fix uses this method.",
-            "Kapalıyken pipeline arşivi RAM’e okunur. Su düzeltmeli sürüm bu yöntemi kullanır.",
+            "On: the archive is read from disk as needed. Off: all of it is loaded into RAM. Change it only if the game has trouble starting.",
+            "Açık: arşiv gerektikçe diskten okunur. Kapalı: tamamı RAM'e yüklenir. Yalnız oyun açılışta sorun çıkarırsa değiştir.",
         ),
         Kind::Toggle,
         "1",
@@ -199,43 +204,40 @@ const CACHE_ITEMS: &[Item] = &[
 const NATIVE60_ITEMS: &[Item] = &[
     item(
         "VICTORY_NATIVE60_TAA_SINGLE_TAP",
-        Text("Lightweight TAA2", "Hafif TAA2"),
+        Text("Faster anti-aliasing", "Hızlı kenar yumuşatma"),
         Text(
-            "Uses single-tap TAA2. Output and internal resolution stay at 2560×1440.",
-            "Tek örnekli TAA2 çözümü. Çıkış ve iç çözünürlük 2560×1440 kalır.",
+            "Uses a simpler anti-aliasing filter. Faster, with a slightly less clean image in motion.",
+            "Daha basit bir kenar yumuşatma kullanır. Daha hızlıdır, hareket halinde görüntü biraz daha az temiz olabilir.",
         ),
         Kind::Toggle,
         "1",
     ),
     item(
         "VICTORY_NATIVE60_CASCADE_1024",
+        Text("Lower-resolution sun shadows", "Düşük çözünürlüklü güneş gölgeleri"),
         Text(
-            "Lower-resolution sun shadows",
-            "Düşük çözünürlüklü güneş gölgesi",
-        ),
-        Text(
-            "Limits directional shadow cascades to 1024 pixels.",
-            "Yönlü gölge kaskadlarının çözünürlüğünü 1024’e sınırlar.",
+            "Faster, with softer and less precise sun shadows.",
+            "Daha hızlıdır, güneş gölgeleri daha kaba görünür.",
         ),
         Kind::Toggle,
         "0",
     ),
     item(
         "VICTORY_NATIVE60_AMBIENT_BYPASS",
-        Text("Host ambient bypass", "Ortam ışığı modu"),
+        Text("Ambient light mode", "Ortam ışığı modu"),
         Text(
-            "Experimental performance profile restricts host ambient to interiors.",
-            "Deneysel performans profili host ortam ışığını iç mekânlarla sınırlar.",
+            "Where the extra ambient light is calculated. This profile uses it indoors only, which is faster outside.",
+            "Ek ortam ışığının nerede hesaplandığı. Bu profil onu yalnız iç mekânlarda kullanır, dışarısı daha hızlı olur.",
         ),
         Kind::Text,
         "interior",
     ),
     item(
         "VICTORY_NATIVE60_TERRAIN_GLINTS_LITE",
-        Text("Terrain glints lite", "Hafif arazi parıltısı"),
+        Text("Simpler ground sparkle", "Sade zemin parıltısı"),
         Text(
-            "Reduced-cost terrain glints pass.",
-            "Düşük maliyetli arazi parıltısı geçişi.",
+            "Draws the sparkle on the ground with less work.",
+            "Zemindeki parıltıyı daha az işlemle çizer.",
         ),
         Kind::Toggle,
         "1",
@@ -245,8 +247,8 @@ const SKY_FILL_ITEMS: &[Item] = &[item(
     "VICTORY_NATIVE60_EXTERIOR_SKY_FILL",
     Text("Night sky fill", "Gece gökyüzü dolgusu"),
     Text(
-        "Softens deep outdoor shadows with ray tracing off. 0 disables the fill. Applies when the game restarts.",
-        "Işın izleme kapalıyken koyu dış mekân gölgelerini yumuşatır. 0 dolguyu kapatır. Oyun yeniden açıldığında uygulanır.",
+        "Brightens very dark outdoor areas at night. It also changes the game's own lighting, so 0 (off) is closest to the original. Works with ray tracing off.",
+        "Gece dışarıdaki çok karanlık yerleri aydınlatır. Oyunun kendi ışığını da değiştirir, aslına en yakın görüntü 0'dır (kapalı). Işın izleme kapalıyken çalışır.",
     ),
     Kind::Number(0.0, 0.18, 0.005),
     "0",
@@ -271,8 +273,8 @@ fn display_items() -> Vec<Item> {
             "VICTORY_BORDERLESS",
             Text("Borderless fullscreen", "Kenarsız tam ekran"),
             Text(
-                "Off uses windowed mode. AMD AFMF and Anti-Lag require borderless mode.",
-                "Kapalıyken pencere. AMD AFMF ve Anti-Lag yalnız kenarsızda çalışır.",
+                "Fills the whole screen. Off runs the game in a window. AMD's AFMF and Anti-Lag need it on.",
+                "Oyun bütün ekranı kaplar. Kapalıyken pencerede çalışır. AMD AFMF ve Anti-Lag için açık olmalı.",
             ),
             Kind::Toggle,
             "0",
@@ -281,8 +283,8 @@ fn display_items() -> Vec<Item> {
             "VICTORY_OUTPUT",
             Text("Output resolution", "Çıkış çözünürlüğü"),
             Text(
-                "Size of the final image.",
-                "Oyunun çizdiği son görüntünün boyutu.",
+                "The size of the final image. Normally your monitor's resolution.",
+                "Ekrana gelen son görüntünün boyutu. Normalde monitörünün çözünürlüğünü seç.",
             ),
             Kind::Choice(OUTPUTS),
             "3840x2160",
@@ -291,8 +293,8 @@ fn display_items() -> Vec<Item> {
             "VICTORY_RENDER_SCALE",
             Text("Internal resolution scale", "İç çözünürlük ölçeği"),
             Text(
-                "Scene size relative to output. Below 1.0 the game scales the image up. Above 1.0 the scene is drawn larger, up to 4K, and scaled down for a sharper image at a high GPU cost. FSR ignores this setting.",
-                "Sahnenin çizildiği boyut, çıkışın oranı olarak. 1,0'ın altında oyun görüntüyü büyütür. Üstünde sahne 4K'ya kadar daha büyük çizilip küçültülür: daha net, ama GPU'ya ağır. FSR açıkken kullanılmaz.",
+                "The size the game is drawn at, relative to the output. 1.0 is native. Lower is faster but softer. Higher, up to 4K, is sharper but much slower. Not used while FSR is on.",
+                "Oyunun çizildiği boyut, çıkış çözünürlüğüne göre. 1,0 doğal çözünürlüktür. Düşük değer daha hızlı ama bulanıktır. Yüksek değer (4K'ya kadar) daha net ama çok daha yavaştır. FSR açıkken kullanılmaz.",
             ),
             Kind::Number(0.5, 2.0, 0.05),
             "0.667",
@@ -301,18 +303,28 @@ fn display_items() -> Vec<Item> {
             "VICTORY_WINDOWS_BAR_MB",
             Text("Video memory for buffers", "Tamponlar için VRAM"),
             Text(
-                "Keeps geometry buffers in video memory for higher FPS. Lower it if distant textures look blurry or video memory runs out. Cards under 15 GB use less, whatever is chosen.",
-                "Geometri tamponlarını ekran kartı belleğinde tutar, FPS'i artırır. Uzak dokular bulanıklaşırsa veya VRAM dolarsa düşür. 15 GB'tan küçük kartlarda seçime bakılmadan daha azı kullanılır.",
+                "Keeps the scene's geometry data in video memory (VRAM), which raises FPS. Choose less if distant textures turn blurry or video memory fills up. Cards under 15 GB automatically use less.",
+                "Sahnenin geometri verisini ekran kartı belleğinde (VRAM) tutar ve FPS'i artırır. Uzaktaki dokular bulanıklaşırsa veya VRAM dolarsa daha azını seç. 15 GB'tan küçük kartlar kendiliğinden daha azını kullanır.",
             ),
             Kind::Choice(BUFFER_VRAM),
             "4096",
         ),
         item(
+            "VICTORY_CARD_WINDOWS_MB",
+            Text("Extra video memory for buffers", "Tamponlar için ek VRAM"),
+            Text(
+                "More room for data that does not fit the limit above, for very busy scenes. It gave no extra FPS in our tests and can use more video memory. Keep it off unless you have plenty.",
+                "Üstteki sınıra sığmayan veriler için çok kalabalık sahnelerde ek yer açar. Testlerimizde ek FPS sağlamadı ve daha fazla ekran kartı belleği kullanabilir. VRAM'in bol değilse kapalı kalsın.",
+            ),
+            Kind::Choice(EXTRA_VRAM),
+            "0",
+        ),
+        item(
             "VICTORY_FSR_4K",
             Text("FSR upscaling", "FSR ölçekleme"),
             Text(
-                "FidelityFX Super Resolution upscaling. Required for FSR frame generation.",
-                "PC'nin FidelityFX ölçekleyicisi. Kare üretimi için gerekli.",
+                "Draws the game at a lower resolution and enlarges it with AMD FSR. Quality looks best, Ultra Performance is the fastest.",
+                "Oyunu daha düşük çözünürlükte çizip AMD FSR ile büyütür. En iyi görüntü Kalite'de, en yüksek hız Ultra Performans'tadır.",
             ),
             Kind::Choice(FSR),
             "0",
@@ -321,8 +333,8 @@ fn display_items() -> Vec<Item> {
             "VICTORY_FSR_VERSION",
             Text("FSR version", "FSR sürümü"),
             Text(
-                "Use FSR 4 on RDNA 4 or FSR 3.1 on the RX 6900 XT.",
-                "FSR 4 yalnız RDNA4'te; 6900 XT'de 3.1.",
+                "FSR 4 needs a Radeon RX 9000 series card. Choose FSR 3.1 for every other card.",
+                "FSR 4 için Radeon RX 9000 serisi kart gerekir. Diğer bütün kartlarda FSR 3.1'i seç.",
             ),
             Kind::Choice(FSR_VERSION),
             "3.1",
@@ -331,18 +343,18 @@ fn display_items() -> Vec<Item> {
             "VICTORY_FSR_FRAMEGEN",
             Text("FSR frame generation", "FSR kare üretimi"),
             Text(
-                "Requires FSR upscaling. AFMF is configured separately in AMD Software.",
-                "FSR ölçekleme açık olmalı. (AFMF Adrenalin'den ayrıca açılır.)",
+                "Adds generated frames between the real ones for smoother motion. It does not make controls more responsive. Needs FSR upscaling.",
+                "Gerçek karelerin arasına üretilmiş kareler ekler, hareket daha akıcı görünür. Kontrol tepkisini hızlandırmaz. FSR ölçekleme açık olmalıdır.",
             ),
             Kind::Toggle,
             "0",
         ),
         item(
             "VICTORY_FSR_FRAMEGEN_ASYNC",
-            Text("Frame generation on async compute", "Kare üretimi async hesaplamada"),
+            Text("Run frame generation in parallel", "Kare üretimini paralel çalıştır"),
             Text(
-                "Generates frames on the async compute queue. Fixed on Dec 13 (no device loss). Turn off if frame generation crashes.",
-                "Kare üretimini ayrı hesaplama kuyruğunda yapar. 13.12'de aygıt kaybı düzeltildi. Kare üretimi çökerse kapat.",
+                "Generates frames alongside the game's own graphics work. Turn it off if the game crashes with frame generation on.",
+                "Kareleri oyunun grafik işiyle aynı anda üretir. Kare üretimi açıkken oyun çökerse bunu kapat.",
             ),
             Kind::Toggle,
             "1",
@@ -351,61 +363,58 @@ fn display_items() -> Vec<Item> {
             "VICTORY_RT_PRESET",
             Text("Ray tracing", "Işın izleme"),
             Text(
-                "Enables the BVH builder and improves indoor lighting. It can reduce performance.",
-                "Açıkken iç mekân ışığı daha doğru, ~üçte bir daha yavaş. Açılınca BVH oluşturucu da açılır.",
+                "More accurate light, mostly visible indoors, at a large FPS cost.",
+                "Işığı daha doğru hesaplar, en çok iç mekânlarda fark edilir. FPS'i belirgin düşürür.",
             ),
             Kind::Choice(RT),
             "nort",
         ),
         item(
             "VICTORY_LOD_SCALE",
-            Text("Detail distance (LOD)", "Detay mesafesi (LOD)"),
+            Text("Detail distance", "Detay mesafesi"),
             Text(
-                "Lower values reduce the distance at which detail remains visible. Leave unset to use the game default.",
-                "Küçük = yakında daha az detay, daha hızlı. Boş = oyunun kendi değeri.",
+                "How far away full detail is kept. 1.0 is the game's own distance. Lower is faster, but trees and buildings simplify closer to you.",
+                "Nesnelerin ne kadar uzağa kadar ayrıntılı kaldığı. 1,0 oyunun kendi mesafesidir. Düşük değer daha hızlıdır ama ağaç ve binalar daha yakında sadeleşir.",
             ),
             Kind::Number(0.05, 1.0, 0.05),
             "oyunun",
         ),
         item(
             "VICTORY_SMALL_CULL",
-            Text("Small-object culling", "Küçük nesne eleme"),
+            Text("Hide small distant objects", "Uzaktaki küçük nesneleri gizle"),
             Text(
-                "Higher values hide small objects sooner. The game default is 1.0.",
-                "Büyük = küçük nesneler daha erken kaybolur (oyunun 1,0).",
+                "Higher values hide small distant objects sooner and raise FPS. 1.0 is the game's own value.",
+                "Yüksek değer uzaktaki küçük nesneleri daha erken gizler ve FPS'i artırır. 1,0 oyunun kendi değeridir.",
             ),
             Kind::Number(0.25, 16.0, 0.25),
             "1.0",
         ),
         item(
             "VICTORY_VEHICLE_LOD_BIAS",
-            Text("Vehicle LOD bias", "Araç detay mesafesi"),
+            Text("Simplify distant vehicles", "Uzaktaki araçları sadeleştir"),
             Text(
-                "Higher values use simpler distant traffic models sooner (0 = game default; 0.5–1.25 improves highway and city driving FPS).",
-                "Büyük = uzaktaki trafik araçları daha erken sadeleşir, sürüş FPS'ini artırır (0 = oyunun varsayılanı; sürüş için 0,5–1,25 önerilir).",
+                "Higher values use simpler models for distant traffic, which helps in busy streets. 0 is the game's own behavior, 0.5 to 1.25 is a good range.",
+                "Yüksek değer uzak trafikte daha sade araç modelleri kullanır, kalabalık caddelerde hız kazandırır. 0 oyunun kendi davranışıdır, 0,5–1,25 iyi bir aralıktır.",
             ),
             Kind::Number(0.0, 3.0, 0.25),
             "0",
         ),
         item(
             "VICTORY_GLASS_SSR",
-            Text("Glass reflections (SSR)", "Camda yansıma (SSR)"),
+            Text("Reflections on glass", "Camlarda yansıma"),
             Text(
-                "Screen-space reflections on glass.",
-                "Camlarda ekran-uzayı yansımaları.",
+                "Adds reflections to windows and other glass. It can lower FPS a little.",
+                "Pencere ve diğer camlara yansıma ekler. FPS'i biraz düşürebilir.",
             ),
             Kind::Toggle,
             "0",
         ),
         item(
             "VICTORY_AMBIENT_WINDOW_AIR",
+            Text("Limit light from windows", "Pencereden gelen ışığı sınırla"),
             Text(
-                "Limit ambient light from windows",
-                "Camdan gelen ortam ışığını sınırla",
-            ),
-            Text(
-                "Limits ambient light near windows indoors.",
-                "İç mekânda pencere çevresindeki ortam ışığına sınır uygular.",
+                "Keeps rooms from becoming too bright around windows.",
+                "Odaların pencere çevresinde fazla parlamasını önler.",
             ),
             Kind::Toggle,
             "0",
@@ -414,75 +423,113 @@ fn display_items() -> Vec<Item> {
             "VICTORY_AMBIENT_AIR",
             Text("Indoor ambient light", "İç mekân ortam ışığı"),
             Text(
-                "Ambient light intensity. Set to 0 to use the game default.",
-                "Yapay ortam ışığı yoğunluğu. 0, oyunun kendi değerini kullanır.",
+                "Extra light inside rooms. 0 keeps the game's own lighting.",
+                "Odalara eklenen ek ışık. 0, oyunun kendi ışığını korur.",
             ),
             Kind::Number(0.0, 4.0, 0.05),
             "1.5",
         ),
         item(
             "VICTORY_FRAME_INTERVAL_MS",
-            Text("Frame interval (ms)", "Kare aralığı (ms)"),
+            Text("Frame limit (milliseconds)", "Kare sınırı (milisaniye)"),
             Text(
-                "0 adds no delay. An interval of 33 ms caps the game at about 30 FPS.",
-                "0 = beklemesiz. Örn. 33 ≈ 30 FPS sınırı.",
+                "The shortest time between two frames. 0 is unlimited, 33 is about 30 FPS, 16 is about 60 FPS.",
+                "İki kare arasındaki en kısa süre. 0 sınırsız, 33 yaklaşık 30 FPS, 16 yaklaşık 60 FPS demektir.",
             ),
             Kind::Number(0.0, 100.0, 1.0),
             "0",
         ),
         item(
             "VICTORY_WINDOW_MAX",
-            Text("Maximum window size", "Pencere en büyük boyutu"),
+            Text("Largest window size", "En büyük pencere boyutu"),
             Text(
-                "Window size limit when borderless mode is off (WxH).",
-                "Kenarsız kapalıyken pencerenin sınırı (GxY).",
+                "Used only when borderless fullscreen is off. Width x height, for example 1920x1080.",
+                "Yalnız kenarsız tam ekran kapalıyken kullanılır. Genişlik x yükseklik, örneğin 1920x1080.",
             ),
             Kind::Text,
             "2400x1350",
         ),
         item(
             "VICTORY_SKIP_BINK",
-            Text("Skip videos", "Atlanan videolar"),
-            Text("Startup logo videos.", "Açılıştaki logo videoları."),
+            Text("Skip videos", "Videoları atla"),
+            Text(
+                "Starts faster by skipping the logo videos.",
+                "Logo videolarını atlayarak oyunu daha çabuk açar.",
+            ),
             Kind::Choice(SKIP_BINK),
             "intro",
         ),
     ]
 }
 
+/// The display page's groups, in order. Every item of [`display_items`] is
+/// in one.
+const DISPLAY_SECTIONS: &[(Text, &[&str])] = &[
+    (
+        Text("Screen and resolution", "Ekran ve çözünürlük"),
+        &["VICTORY_BORDERLESS", "VICTORY_OUTPUT", "VICTORY_RENDER_SCALE"],
+    ),
+    (
+        Text("FSR and frame generation", "FSR ve kare üretimi"),
+        &["VICTORY_FSR_4K", "VICTORY_FSR_VERSION", "VICTORY_FSR_FRAMEGEN", "VICTORY_FSR_FRAMEGEN_ASYNC"],
+    ),
+    (
+        Text("Video memory", "Ekran kartı belleği"),
+        &["VICTORY_WINDOWS_BAR_MB", "VICTORY_CARD_WINDOWS_MB"],
+    ),
+    (
+        Text("Detail", "Detay"),
+        &["VICTORY_LOD_SCALE", "VICTORY_SMALL_CULL", "VICTORY_VEHICLE_LOD_BIAS"],
+    ),
+    (
+        Text("Lighting and reflections", "Işık ve yansıma"),
+        &["VICTORY_RT_PRESET", "VICTORY_GLASS_SSR", "VICTORY_AMBIENT_WINDOW_AIR", "VICTORY_AMBIENT_AIR"],
+    ),
+    (
+        Text("Other", "Diğer"),
+        &["VICTORY_FRAME_INTERVAL_MS", "VICTORY_WINDOW_MAX", "VICTORY_SKIP_BINK"],
+    ),
+];
+
 fn hud_items() -> Vec<Item> {
     vec![
         item(
             "VICTORY_OVERLAY",
+            Text("In-game menu and performance display", "Oyun içi menü ve performans göstergesi"),
             Text(
-                "Overlay (F1 menu, F3 HUD)",
-                "Kaplama (F1 menü, F3 gösterge)",
-            ),
-            Text(
-                "In-game settings and performance overlay.",
-                "Oyun içi menü ve performans göstergesi.",
+                "With this on, press F1 in the game for the settings menu and F3 for FPS and hardware information.",
+                "Açıkken oyunda F1 ayar menüsünü, F3 ise FPS ve donanım bilgilerini gösterir.",
             ),
             Kind::Toggle,
             "0",
         ),
         item(
             "VICTORY_PANEL",
-            Text("F1 settings panel", "F1 ayar paneli"),
-            Text("", ""),
+            Text("Show the F3 display at start", "F3 göstergesini açılışta göster"),
+            Text(
+                "The performance display is visible as soon as the game starts, without pressing F3.",
+                "Performans göstergesi F3'e basmadan, oyun açılır açılmaz görünür.",
+            ),
             Kind::Toggle,
             "0",
         ),
         item(
             "VICTORY_HUD_CPU_RAM",
-            Text("CPU and RAM stats in HUD", "Göstergede CPU/RAM"),
-            Text("", ""),
+            Text("CPU and RAM in the F3 display", "F3 göstergesinde CPU ve RAM"),
+            Text(
+                "Also shows processor and memory use.",
+                "İşlemci ve bellek kullanımını da gösterir.",
+            ),
             Kind::Toggle,
             "0",
         ),
         item(
             "VICTORY_HUD_DEV",
-            Text("Developer stats in HUD", "Göstergede geliştirici satırları"),
-            Text("", ""),
+            Text("Developer information in the F3 display", "F3 göstergesinde geliştirici bilgileri"),
+            Text(
+                "Extra technical lines, useful for bug reports.",
+                "Hata bildirirken işe yarayan ek teknik satırlar.",
+            ),
             Kind::Toggle,
             "0",
         ),
@@ -490,28 +537,28 @@ fn hud_items() -> Vec<Item> {
             "VICTORY_MOUSE_SENS",
             Text("Mouse sensitivity", "Fare hassasiyeti"),
             Text(
-                "1.0 is the default. 1.5 is faster and 0.7 is slower.",
-                "1,0 normal; 1,5 daha hızlı, 0,7 daha yavaş.",
+                "1.0 is normal. Higher turns the camera faster.",
+                "1,0 normaldir. Yüksek değer kamerayı daha hızlı döndürür.",
             ),
             Kind::Number(0.1, 4.0, 0.05),
             "1.0",
         ),
         item(
             "VICTORY_MOUSE_DEADZONE",
-            Text("Mouse dead zone", "Fare ölü bölge tabanı"),
+            Text("Small mouse movements", "Küçük fare hareketleri"),
             Text(
-                "Raise to 0.25–0.3 if small movements do not turn the camera. Lower to 0.15 if the camera drifts.",
-                "Küçük hareketler dönmüyorsa artır (0,25–0,3); kamera kendiliğinden kayıyorsa azalt (0,15).",
+                "Raise it a little if small mouse movements do not turn the camera. Lower it if the camera drifts by itself.",
+                "Küçük fare hareketleri kamerayı döndürmüyorsa biraz artır. Kamera kendiliğinden kayıyorsa azalt.",
             ),
             Kind::Number(0.0, 0.6, 0.01),
-            "0",
+            "0.22",
         ),
         item(
             "VICTORY_MOUSE_CURVE",
-            Text("Mouse response curve", "Fare eğrisi"),
+            Text("Mouse response curve", "Fare tepki eğrisi"),
             Text(
-                "1.0 is linear. Try 0.5 to make small movements more responsive.",
-                "1,0 doğrusal; küçük hareketler için düşür (0,5).",
+                "1.0 is even. Lower values make small movements turn the camera more.",
+                "1,0 eşit tepki verir. Düşük değer küçük hareketlerin etkisini artırır.",
             ),
             Kind::Number(0.2, 2.0, 0.05),
             "1.0",
@@ -523,190 +570,181 @@ fn experimental_items() -> Vec<Item> {
     vec![
         item(
             "VICTORY_THIN_PRODUCERS_FREE",
+            Text("Faster scene preparation", "Daha hızlı sahne hazırlığı"),
             Text(
-                "Skip waits for culling producers",
-                "Culling üreticilerini bekletme",
-            ),
-            Text(
-                "Dec 7: +0.8 FPS (street, 3+3 runs). No foliage loss observed.",
-                "7.12: +0,8 FPS (sokak, 3+3). Yaprak kaybı görülmedi.",
+                "Prepares the visibility work without extra waiting. Keep it on. Turn it off if leaves or objects flicker.",
+                "Görünürlük işlerini ek bekleme olmadan hazırlar. Açık kalsın. Yapraklar veya nesneler titrerse kapat.",
             ),
             Kind::Toggle,
             "0",
         ),
         item(
             "VICTORY_FRONT_FAST_WIDE",
-            Text("Parallel front filter", "Front hızlı filtresi paralel"),
+            Text("Parallel memory check", "Paralel bellek denetimi"),
             Text(
-                "Dec 8: Filter improved from 0.72 to 0.36 ms, while gameplay fell from 31.71 to 31.16 FPS (3+3 runs). Leave off.",
-                "8.12: filtre 0,72 > 0,36 ms ama oyuncu yolunda 31,71 > 31,16 FPS (3+3): kapalı tut.",
+                "Splits a memory check over several threads. It was slower in our tests. Keep it off.",
+                "Bir bellek denetimini birden fazla iş parçacığına böler. Testlerimizde daha yavaştı. Kapalı kalsın.",
             ),
             Kind::Toggle,
             "0",
         ),
         shader(
             "VICTORY_LEGACY_MUL",
-            Text("Legacy multiply mode", "Legacy çarpma biçimi"),
+            Text("Shader math accuracy", "Shader hesap doğruluğu"),
             Text(
-                "Dec 8: Plain gained 0.7 FPS (warm cache, 3+3 runs) without artifacts in the street test. Use data if black patches appear.",
-                "8.12: plain +0,7 FPS (ısınmış 3+3), sokakta görüntü temiz; başka yerde kara leke görürsen 'data'ya al.",
+                "Fast suits almost every scene. If you see black patches, choose Balanced, then Exact.",
+                "Hızlı, neredeyse her sahne için yeterlidir. Siyah lekeler görürsen önce Dengeli'yi, sonra Tam'ı seç.",
             ),
             Kind::Choice(LEGACY),
             "exact",
         ),
         shader(
             "VICTORY_CVT_LEAN",
+            Text("Simpler number conversion", "Sade sayı dönüşümü"),
             Text(
-                "Simplified float-to-uint conversion",
-                "Sade float-uint dönüşümü",
-            ),
-            Text(
-                "Dec 8: +0.4 FPS with CUBE_LEAN. Numerically verified.",
-                "8.12: CUBE_LEAN ile birlikte +0,4 FPS. Tam doğru (testli).",
+                "Shortens a calculation in shaders. The image does not change. Keep it on.",
+                "Shader'lardaki bir hesabı kısaltır. Görüntü değişmez. Açık kalsın.",
             ),
             Kind::Toggle,
             "0",
         ),
         shader(
             "VICTORY_CUBE_LEAN",
-            Text("Simplified cube map math", "Sade küp haritası hesabı"),
+            Text("Simpler reflection math", "Sade yansıma hesabı"),
             Text(
-                "Dec 8: +0.4 FPS with CVT_LEAN. Numerically verified.",
-                "8.12: CVT_LEAN ile birlikte +0,4 FPS. Tam doğru (testli).",
+                "Shortens the math for environment reflections. The image does not change. Keep it on.",
+                "Çevre yansımalarının hesabını kısaltır. Görüntü değişmez. Açık kalsın.",
             ),
             Kind::Toggle,
             "0",
         ),
         shader(
             "VICTORY_CUBE_DIRECT",
-            Text("Direct cube map direction", "Küp dokusunda doğrudan yön"),
+            Text("Direct reflection lookup", "Doğrudan yansıma okuma"),
             Text(
-                "Dec 8: Uses the console cube direction. Street test (3+3 runs) improved from 31.11 to 31.99 FPS with matching visuals.",
-                "8.12: konsolun küp yönünü kullanır; sokak 3+3 31,11 -> 31,99 FPS (+0,88), görüntü aynı.",
+                "Reads environment reflections in fewer steps. Keep it on.",
+                "Çevre yansımalarını daha az adımda okur. Açık kalsın.",
             ),
             Kind::Toggle,
             "0",
         ),
         shader(
             "VICTORY_CUBE_NEG",
+            Text("Direct lookup in more shaders", "Doğrudan okumayı genişlet"),
             Text(
-                "Signed cube direction inputs",
-                "Küp yönü: işaretli girişler",
-            ),
-            Text(
-                "Dec 8: With CUBE_DIRECT, direct samples rose from 13,593 to 19,173. FPS remained within run-to-run variation and visuals matched.",
-                "8.12: CUBE_DIRECT ile; doğrudan küp örneklemesi 13.593 > 19.173. FPS gürültü içinde (dönüşlü -0,45, sabit +0,38), görüntü aynı.",
+                "Uses the setting above in more shaders. Keep it on.",
+                "Üstteki ayarı daha fazla shader'da kullanır. Açık kalsın.",
             ),
             Kind::Toggle,
             "0",
         ),
         shader(
             "VICTORY_SHADER_REPLACE",
+            Text("Replacement shader folder", "Hazır shader klasörü"),
             Text(
-                "Shader replacement folder (ReVIctory)",
-                "Hazır shader klasörü (ReVIctory)",
-            ),
-            Text(
-                "Dec 8: Five hand-written compute shaders improved static camera FPS from 33.24 to 33.98 and turning FPS by 0.17. Enter 0 to disable.",
-                "8.12: 5 elle yazılmış compute shader; sabit kamera 33,24 > 33,98 FPS, dönüşlü +0,17. Kapatmak için 0 yaz.",
+                "Folder with hand-written replacement shaders. Leave it as it is unless you have such a folder. 0 turns it off.",
+                "Elle yazılmış hazır shader'ların klasörü. Böyle bir klasörün yoksa olduğu gibi bırak. 0 yazmak kapatır.",
             ),
             Kind::Text,
             "",
         ),
         shader(
             "VICTORY_LOOP_EXIT",
-            Text("Loop exit optimization", "Döngü çıkışı düzeltmesi"),
+            Text("Faster shader loops", "Daha hızlı shader döngüleri"),
             Text(
-                "Dec 7: GPU passes took about 2 ms less. ActivateRays dropped from 955 to 260 µs.",
-                "7.12: GPU geçişleri ~2 ms az (ActivateRays 955 > 260 µs).",
+                "Makes long shaders faster. Keep it on.",
+                "Uzun shader'ları hızlandırır. Açık kalsın.",
             ),
             Kind::Toggle,
             "0",
         ),
         shader(
             "VICTORY_SKIP_FORWARD",
-            Text("Skip empty transition blocks", "Boş geçiş bloklarını atla"),
+            Text("Remove empty shader steps", "Boş shader adımlarını kaldır"),
             Text(
-                "Dec 7: Use alongside LOOP_EXIT.",
-                "7.12: LOOP_EXIT ile birlikte.",
+                "Works together with Faster shader loops. Keep it on.",
+                "Daha hızlı shader döngüleri ile birlikte çalışır. Açık kalsın.",
             ),
             Kind::Toggle,
             "0",
         ),
         item(
             "VICTORY_SKIP_EMPTY_LISTS",
-            Text("Skip empty command lists", "Boş komut listelerini gönderme"),
+            Text("Skip empty graphics work", "Boş grafik işlerini atla"),
             Text(
-                "Dec 7: No measurable gain (+0.08 FPS). Experimental.",
-                "7.12: ölçülebilir kazanç yok (+0,08). Deneme.",
+                "Leaves out work lists with nothing in them. No gain was measured. Keep it off.",
+                "İçi boş iş listelerini göndermez. Kazanç ölçülmedi. Kapalı kalsın.",
             ),
             Kind::Toggle,
             "0",
         ),
         item(
             "VICTORY_SUBMIT_PREP",
+            Text("Prepare frames early", "Kareleri erken hazırla"),
             Text(
-                "Early submission preparation (R2)",
-                "Gönderim öncesi erken hazırlık (R2)",
+                "Prepares each frame's data ahead of time to reduce waiting. Keep it on.",
+                "Her karenin verisini önceden hazırlayarak beklemeyi azaltır. Açık kalsın.",
             ),
-            Text("Defaults to full preparation.", "Varsayılan tam hazırlık."),
             Kind::Choice(SUBMIT_PREP),
             "full",
         ),
         item(
             "VICTORY_LANE_CORE",
-            Text("Own core for the submitting thread", "Gönderim iş parçacığına ayrı çekirdek"),
+            Text("Dedicated CPU core for graphics", "Grafik için ayrı işlemci çekirdeği"),
             Text(
-                "Dec 13: +0.8 FPS over three 2+2 runs, p99 unchanged. On by default.",
-                "13.12: üç 2+2 ölçümde +0,8 FPS, p99 aynı. Varsayılan açık.",
+                "Gives the thread that feeds the graphics card a core of its own. Try turning it off on processors with few cores.",
+                "Ekran kartını besleyen iş parçacığına ayrı bir çekirdek verir. Az çekirdekli işlemcilerde kapatmayı deneyebilirsin.",
             ),
             Kind::Toggle,
             "1",
         ),
         item(
             "VICTORY_PREP_LIGHT_HOLDS",
-            Text("Lightweight R2 locking", "R2 hafif kilit"),
+            Text("Lighter locking", "Hafif kilitleme"),
             Text(
-                "Dec 7: Relaxes locking. No observed gain. Experimental.",
-                "7.12: kazanç yok, kilit gevşetir. Deneme.",
+                "Changes how early preparation waits for memory. It was slower in our tests. Keep it off.",
+                "Erken hazırlığın belleği bekleme biçimini değiştirir. Testlerimizde daha yavaştı. Kapalı kalsın.",
             ),
             Kind::Toggle,
             "0",
         ),
         item(
             "VICTORY_SCRATCH_CARD",
+            Text("Temporary data in VRAM", "Geçici veriler VRAM'de"),
             Text(
-                "Command-list scratch in VRAM",
-                "Liste geçici belleği VRAM'de",
+                "Keeps short-lived graphics data in video memory. Keep it on.",
+                "Kısa ömürlü grafik verilerini ekran kartı belleğinde tutar. Açık kalsın.",
             ),
-            Text("Dec 7: +0.5 FPS.", "7.12: +0,5 FPS."),
             Kind::Toggle,
             "0",
         ),
         item(
             "VICTORY_THIN_THREADS",
-            Text("Translation threads", "Çeviri iş parçacıkları"),
+            Text("Graphics worker threads", "Grafik iş parçacığı sayısı"),
             Text(
-                "Dec 6: 16 worked best with SMT enabled.",
-                "6.12 (SMT açık): 16 en iyisi.",
+                "How many CPU threads prepare the graphics commands. 16 was best on a 16-core processor. On smaller ones, try fewer.",
+                "Grafik komutlarını hazırlayan işlemci iş parçacığı sayısı. 16 çekirdekli işlemcide en iyisi 16 oldu. Daha küçük işlemcilerde daha azını dene.",
             ),
             Kind::Number(4.0, 32.0, 1.0),
             "12",
         ),
         item(
             "VICTORY_GUARD_HOT",
-            Text("Hot block protection (ms)", "Sıcak blok koruması (ms)"),
-            Text("Dec 6: Tested at 1000.", "6.12: 1000."),
-            Kind::Number(100.0, 3000.0, 100.0),
+            Text("Frequently changed memory (ms)", "Sık değişen bellek (ms)"),
+            Text(
+                "How long busy memory is left alone before it is checked again. The default suits almost everyone.",
+                "Sık değişen belleğin yeniden denetlenmeden önce bekletildiği süre. Varsayılan değer neredeyse herkese uygundur.",
+            ),
+            Kind::Number(100.0, 1000.0, 100.0),
             "500",
         ),
         item(
             "VICTORY_CARD_BUFFERS_MIN_KB",
+            Text("Smallest buffer kept in VRAM (KB)", "VRAM'e alınan en küçük tampon (KB)"),
             Text(
-                "Minimum VRAM buffer size (KB)",
-                "VRAM'e alınan en küçük tampon (KB)",
+                "Data blocks at least this large go to video memory. Lower puts more of them there. The default suits almost everyone.",
+                "En az bu büyüklükteki veri blokları ekran kartı belleğine alınır. Düşük değer daha fazlasını oraya taşır. Varsayılan değer neredeyse herkese uygundur.",
             ),
-            Text("Dec 6: Tested at 64.", "6.12: 64."),
             Kind::Number(16.0, 4096.0, 16.0),
             "4096",
         ),
@@ -1453,9 +1491,14 @@ impl App {
         });
     }
 
-    fn item_group(ui: &mut egui::Ui, saved: &mut Saved, runtime: &Runtime, items: &[Item]) {
+    fn item_group<'a>(
+        ui: &mut egui::Ui,
+        saved: &mut Saved,
+        runtime: &Runtime,
+        items: impl IntoIterator<Item = &'a Item>,
+    ) {
         theme::card().show(ui, |ui| {
-            for (i, it) in items.iter().enumerate() {
+            for (i, it) in items.into_iter().enumerate() {
                 if i != 0 {
                     ui.separator();
                 }
@@ -1476,7 +1519,7 @@ impl App {
 
     fn keys_ui(&mut self, ui: &mut egui::Ui) {
         let lang = self.saved.language;
-        ui.label(lang.tr("Keyboard-to-controller bindings (tuslar.txt). WASD moves, the mouse and IJKL control the camera, left click fires, right click aims, the wheel acts as the D-pad, and Z/C act as LT/RT.", "Klavyeden kumandaya tuş haritası (tuslar.txt). WASD yürüme, fare ve IJKL kamera, sol tık ateş, sağ tık nişan, teker D-pad, Z/C ise LT/RT için kullanılır."));
+        ui.label(lang.tr("The game expects a controller, so each key here presses a controller button. Already set: WASD moves, the mouse or IJKL turns the camera, left click fires, right click aims, the wheel is the D-pad, and Z and C are the triggers (LT and RT).", "Oyun kumanda bekler, buradaki her tuş bir kumanda düğmesine basar. Hazır gelenler: WASD yürür, fare veya IJKL kamerayı çevirir, sol tık ateş eder, sağ tık nişan alır, tekerlek yön tuşlarıdır, Z ve C tetiklerdir (LT ve RT)."));
         ui.add_space(6.0);
         let mut remove = None;
         let names = self.names.clone();
@@ -1552,8 +1595,8 @@ impl App {
     fn advanced_ui(&mut self, ui: &mut egui::Ui) {
         let lang = self.saved.language;
         ui.label(lang.tr(
-            "Add a KHYZRO_ or VICTORY_ setting supported by the launcher.",
-            "Başlatıcının desteklediği bir KHYZRO_ veya VICTORY_ ayarı ekle.",
+            "Add a setting by its name, for example KHYZRO_OUTPUT.",
+            "Adını bildiğin bir ayarı ekle, örneğin KHYZRO_OUTPUT.",
         ));
         ui.horizontal(|ui| {
             ui.add(
@@ -1626,7 +1669,7 @@ impl App {
             self.root.display(),
             lang.tr("Defaults", "Varsayılanlar"),
             self.runtime.defaults.len(),
-            lang.tr("Forwarded variables", "Aktarılan değişkenler"),
+            lang.tr("Settings sent to the game", "Oyuna gönderilen ayarlar"),
             self.runtime.passed.len()
         ));
     }
@@ -1657,7 +1700,7 @@ impl App {
             self.warm_message = lang
                 .tr(
                     "Close the game before preparing the cache.",
-                    "Önbelleği hazırlamak için oyun oturumunu kapat.",
+                    "Önbelleği hazırlamak için önce oyunu kapat.",
                 )
                 .to_owned();
             return;
@@ -1861,8 +1904,8 @@ impl App {
                             if response
                                 .on_disabled_hover_text(
                                     lang.tr(
-                                        "Select the water fix build.",
-                                        "Su düzeltmeli sürümü seç.",
+                                        "Not available for the selected build.",
+                                        "Seçili sürümde kullanılamaz.",
                                     ),
                                 )
                                 .clicked()
@@ -1897,20 +1940,20 @@ impl App {
                 cache,
                 enabled,
                 warm::Mode::Cache,
-                "Cache Warm",
+                lang.tr("Cache Warm", "Hızlı hazırlık"),
                 lang.tr(
-                    "Prepare pipeline states used in previous sessions.",
-                    "Daha önce çizimde kullanılmış PSO’ları hazırlar.",
+                    "Prepares the shaders from your earlier sessions. Run it after a graphics driver update.",
+                    "Önceki oturumlarında kullanılan shader'ları hazırlar. Ekran kartı sürücüsünü güncelleyince çalıştır.",
                 ),
             );
             self.warm_card(
                 full,
                 enabled,
                 warm::Mode::Full,
-                "Full Warm",
+                lang.tr("Full Warm", "Tam hazırlık"),
                 lang.tr(
-                    "Translate shaders and prepare all known pipeline states in the catalog.",
-                    "Shader’ları çevirir ve katalogdaki tüm bilinen PSO’ları hazırlar.",
+                    "Prepares every known shader. Best before the first session. Takes much longer.",
+                    "Bilinen bütün shader'ları hazırlar. İlk oyundan önce önerilir. Çok daha uzun sürer.",
                 ),
             );
         });
@@ -1939,7 +1982,7 @@ impl App {
                 .add_enabled(
                     enabled,
                     theme::button(
-                        self.saved.language.tr("Start warmup", "Hazırlığı başlat"),
+                        self.saved.language.tr("Start", "Başlat"),
                         false,
                     ),
                 )
@@ -1959,8 +2002,8 @@ impl App {
                 "{} · {}",
                 self.saved.runner.label(lang),
                 lang.tr(
-                    "Prepare the cache before starting the game.",
-                    "Önbelleği oyun açılmadan hazırla."
+                    "Prepare shaders before playing to avoid stutter.",
+                    "Takılmayı önlemek için shader'ları oynamadan önce hazırla."
                 )
             ),
         );
@@ -2021,7 +2064,7 @@ impl App {
             });
             ui.add_space(8.0);
         }
-        ui.label(egui::RichText::new(lang.tr("Enable recording to add new pipeline states to the warmup catalog during gameplay.", "Oyun sırasında oluşan yeni PSO’ları aşağıdaki seçenekle önbellek kataloğuna ekleyebilirsin.")).color(theme::MUTED));
+        ui.label(egui::RichText::new(lang.tr("The graphics card has to prepare each shader once. Doing it here, before playing, prevents stutter in the game.", "Ekran kartı her shader'ı bir kez hazırlamak zorundadır. Bunu oynamadan önce burada yapmak oyundaki takılmaları önler.")).color(theme::MUTED));
         Self::item_group(ui, &mut self.saved, &self.runtime, CACHE_ITEMS);
     }
 }
@@ -2082,7 +2125,7 @@ impl eframe::App for App {
                     ui.colored_label(theme::AMBER, warning);
                 }
                 if self.shader_changed() {
-                    ui.colored_label(theme::AMBER, lang.tr("Shader settings changed. Use Cache Warm to prepare previously used pipeline states.", "Shader ayarları değişti. Cache Warm ile kullanılan PSO’ları önceden hazırlayabilirsin."));
+                    ui.colored_label(theme::AMBER, lang.tr("Shader settings changed. Run Cache Warm on the Cache page to avoid stutter in the next session.", "Shader ayarları değişti. Sonraki oturumda takılmamak için Önbellek sayfasından Hızlı hazırlık'ı çalıştır."));
                 }
                 ui.horizontal(|ui| {
                     let status = if self.warm.is_some() { lang.tr("Preparing cache", "Önbellek hazırlanıyor") }
@@ -2122,37 +2165,43 @@ impl eframe::App for App {
                         self.warm_actions(ui);
                     }
                     Tab::Display => {
-                        theme::title(ui, lang.tr("Display", "Görüntü"), lang.tr("Resolution, ray tracing, FSR and detail settings.", "Çözünürlük, ışın izleme, FSR ve oyun içi detay."));
+                        theme::title(ui, lang.tr("Display", "Görüntü"), lang.tr("Resolution, FSR, lighting and detail. Changes apply the next time the game starts.", "Çözünürlük, FSR, ışık ve detay. Değişiklikler oyun yeniden açılınca geçerli olur."));
                         self.profile_ui(ui, frame);
                         ui.add_space(8.0);
+                        for (title, keys) in DISPLAY_SECTIONS {
+                            ui.heading(title.get(lang));
+                            let items = self.display.iter().filter(|item| keys.contains(&item.key));
+                            Self::item_group(ui, &mut self.saved, &self.runtime, items);
+                            ui.add_space(8.0);
+                        }
                         if self.saved.runner == Runner::Player
                             && matches!(self.saved.profile, Profile::Default | Profile::Native1440p60)
                         {
+                            ui.heading(lang.tr("Night lighting", "Gece ışığı"));
                             Self::item_group(ui, &mut self.saved, &self.runtime, SKY_FILL_ITEMS);
                             ui.add_space(8.0);
                         }
                         if self.saved.profile == Profile::Native1440p60 {
+                            ui.heading(lang.tr("Performance profile", "Performans profili"));
                             Self::item_group(ui, &mut self.saved, &self.runtime, NATIVE60_ITEMS);
-                            ui.add_space(8.0);
                         }
-                        Self::item_group(ui, &mut self.saved, &self.runtime, &self.display);
                     }
                     Tab::Controls => {
-                        theme::title(ui, lang.tr("Controls", "Kontroller"), lang.tr("Mouse behavior, F1/F3 overlay and keyboard bindings.", "Fare davranışı, F1/F3 göstergesi ve tuş haritası."));
+                        theme::title(ui, lang.tr("Controls", "Kontroller"), lang.tr("Mouse, in-game menu and keyboard bindings.", "Fare, oyun içi menü ve tuş atamaları."));
                         Self::item_group(ui, &mut self.saved, &self.runtime, &self.hud);
                         ui.add_space(8.0);
                         theme::card().show(ui, |ui| {
-                            ui.heading(lang.tr("Keyboard bindings", "Tuş haritası"));
+                            ui.heading(lang.tr("Keyboard bindings", "Tuş atamaları"));
                             self.keys_ui(ui);
                         });
                     }
                     Tab::Cache => self.cache_ui(ui, frame),
                     Tab::Experimental => {
-                        theme::title(ui, lang.tr("Experimental", "Deneysel"), lang.tr("Performance and shader settings.", "Performans ve shader seçenekleri."));
+                        theme::title(ui, lang.tr("Experimental", "Deneysel"), lang.tr("Technical performance settings. The defaults are the best values we know, so change them only to test or to work around a problem.", "Teknik performans ayarları. Varsayılanlar bildiğimiz en iyi değerlerdir, yalnız denemek veya bir sorunu aşmak için değiştir."));
                         Self::item_group(ui, &mut self.saved, &self.runtime, &self.experimental);
                     }
                     Tab::Advanced => {
-                        theme::title(ui, lang.tr("Advanced", "Gelişmiş"), lang.tr("Environment variables used at launch.", "Oyun açılışında kullanılan ortam değişkenleri."));
+                        theme::title(ui, lang.tr("Advanced", "Gelişmiş"), lang.tr("Every setting sent to the game at launch. Most players never need this page.", "Açılışta oyuna gönderilen bütün ayarlar. Çoğu oyuncunun bu sayfaya ihtiyacı olmaz."));
                         self.advanced_ui(ui);
                         if ui.button(lang.tr("Reset custom settings", "Kişisel ayarları sıfırla")).on_hover_text(lang.tr("Restore the default build, profile and preferences while keeping your keyboard bindings.", "Tuş haritasını koruyarak sürüm, profil ve görüntü seçeneklerini varsayılana döndürür.")).clicked() {
                             self.saved = Saved { language: lang, game_directory: self.saved.game_directory.clone(), ..Saved::default() };
@@ -2265,7 +2314,28 @@ fn main() -> eframe::Result {
 
 #[cfg(test)]
 mod tests {
-    use super::{Profile, Runner, Saved, slider_value};
+    use super::{
+        DISPLAY_SECTIONS, Profile, Runner, Saved, display_items, experimental_items, hud_items, slider_value,
+    };
+    use crate::env_keys;
+    use crate::launch_defaults::FORWARDED;
+
+    #[test]
+    fn every_setting_is_shown_once_explained_and_sent() {
+        let display = display_items();
+        for item in &display {
+            let places = DISPLAY_SECTIONS.iter().flat_map(|section| section.1).filter(|key| **key == item.key).count();
+            assert_eq!(places, 1, "{}", item.key);
+        }
+        for item in display.iter().chain(&hud_items()).chain(&experimental_items()) {
+            assert!(!item.help.0.is_empty() && !item.help.1.is_empty(), "{}", item.key);
+            assert!(
+                FORWARDED.iter().any(|key| env_keys::canonical(key) == env_keys::canonical(item.key)),
+                "{} does not reach the game",
+                item.key
+            );
+        }
+    }
 
     #[test]
     fn sky_fill_slider_keeps_sub_cent_increments_and_zero() {
