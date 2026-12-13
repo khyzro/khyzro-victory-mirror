@@ -66,10 +66,12 @@ Measured at **100% Native 2560×1440** (no FSR, no DLSS, no Frame Generation, Ra
 
 | Profile & Scenario | Average FPS | GPU Frame Time | 95th Percentile | 99th Percentile | 1s Low FPS |
 |---|---:|---:|---:|---:|---:|
-| **Default / Balanced** — Standing Still | **34.7 FPS** | 28.3 ms | 31.3 ms | 33.5 ms | 34 FPS |
-| **Default / Balanced** — Camera Pan | **33.0 FPS** | 27.9 ms | 49.4 ms | 61.0 ms | 23 FPS |
-| **Performance (Experimental)** — Standing Still | **43.5 FPS** | 22.2 ms | 25.4 ms | 28.6 ms | 41 FPS |
-| **Performance (Experimental)** — Camera Pan | **42.1 FPS** | 22.0 ms | 34.8 ms | 44.0 ms | 37 FPS |
+| **Default / Balanced** — Standing Still | **35.6 FPS** | 26.9 ms | 31.1 ms | 34.7 ms | 34 FPS |
+| **Default / Balanced** — Camera Pan | **31.7 FPS** | 27.0 ms | 50.5 ms | 64.8 ms | 23 FPS |
+| **Performance (Experimental)** — Standing Still | **40.9 FPS** | 23.4 ms | 26.7 ms | 30.3 ms | 39 FPS |
+| **Performance (Experimental)** — Camera Pan | **40.5 FPS** | 22.6 ms | 37.6 ms | 49.5 ms | 33 FPS |
+
+*Average of two runs per row at the gas station, December 14, 2026. GPU Frame Time is the time the 3D engine was busy per frame. Expect about 1–2 FPS of variation between runs.*
 
 ## Launcher Profiles
 
