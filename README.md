@@ -66,10 +66,10 @@ Measured at **100% Native 2560×1440** (no FSR, no DLSS, no Frame Generation, Ra
 
 | Profile & Scenario | Average FPS | GPU Frame Time | 95th Percentile | 99th Percentile | 1s Low FPS |
 |---|---:|---:|---:|---:|---:|
-| **Default / Balanced** — Standing Still | **35.6 FPS** | 26.9 ms | 31.1 ms | 34.7 ms | 34 FPS |
-| **Default / Balanced** — Camera Pan | **31.7 FPS** | 27.0 ms | 50.5 ms | 64.8 ms | 23 FPS |
-| **Performance (Experimental)** — Standing Still | **40.9 FPS** | 23.4 ms | 26.7 ms | 30.3 ms | 39 FPS |
-| **Performance (Experimental)** — Camera Pan | **40.5 FPS** | 22.6 ms | 37.6 ms | 49.5 ms | 33 FPS |
+| **Default / Balanced** — Standing Still | **38.8 FPS** | 25.7 ms | 29.2 ms | 32.9 ms | 36 FPS |
+| **Default / Balanced** — Camera Pan | **33.5 FPS** | 25.7 ms | 49.8 ms | 62.9 ms | 24 FPS |
+| **Performance (Experimental)** — Standing Still | **45.2 FPS** | 22.0 ms | 24.2 ms | 28.0 ms | 44 FPS |
+| **Performance (Experimental)** — Camera Pan | **41.8 FPS** | 22.0 ms | 38.9 ms | 49.2 ms | 35 FPS |
 
 *Average of two runs per row at the gas station, December 14, 2026. GPU Frame Time is the time the 3D engine was busy per frame. Expect about 1–2 FPS of variation between runs.*
 
@@ -97,6 +97,7 @@ For power users, the full list of `KHYZRO_*` environment variables and legacy al
 | **Game folder rejected** | Select the folder that directly contains `game_scarlett_master.exe`. |
 | **Slow first launch or initial stutter** | Let shader/pipeline compilation finish, or run **Cache Warm** / **Full Warm** from the launcher first. |
 | **Laptop picks integrated graphics** | Set `victory.exe` to **High performance** in Windows **Settings → System → Display → Graphics**. |
+| **Distant textures look blurry** | Lower **Video memory for buffers** in the launcher's Display settings. |
 | **Out-of-memory / allocation error** | Ensure you have enough free RAM/disk space and that Windows' system-managed pagefile is enabled. |
 | **Early tree pop-in or night lighting shifts** | Switch from **Performance (Experimental)** back to **Default / Balanced**. |
 

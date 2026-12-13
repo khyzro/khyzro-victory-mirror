@@ -428,6 +428,34 @@ mod tests {
     }
 
     #[test]
+    fn the_buffers_video_memory_can_be_chosen() -> io::Result<()> {
+        let root = log_directory(&env::temp_dir(), "khyzro-buffer-vram-test")?;
+        let runner = root.join("victory.exe");
+        fs::write(&runner, [])?;
+        let runtime = Runtime::load(&root);
+        let sent = |profile, chosen: Option<&str>| -> io::Result<[OsString; 2]> {
+            let selected = chosen
+                .map(|value| (canonical("VICTORY_WINDOWS_BAR_MB").to_owned(), value.to_owned()))
+                .into_iter()
+                .collect();
+            let session = Session::new(&root, Runner::Player, profile, root.clone(), &runtime, &selected)?;
+            Ok(["VICTORY_WINDOWS_BAR_MB", "VICTORY_WINDOWS_BAR_16GB_MB"]
+                .map(|key| session.environment.get(canonical(key)).cloned().unwrap_or_default()))
+        };
+        let mut seen = Vec::new();
+        for profile in [Profile::Default, Profile::Native1440p60] {
+            seen.push((sent(profile, None)?, sent(profile, Some("1024"))?));
+        }
+        fs::remove_file(runner)?;
+        fs::remove_dir(&root)?;
+        for (default, chosen) in seen {
+            assert_eq!(default, ["4096", "4096"]);
+            assert_eq!(chosen, ["1024", "4096"]);
+        }
+        Ok(())
+    }
+
+    #[test]
     fn a_scale_above_one_is_sent_as_a_larger_output_without_fsr() -> io::Result<()> {
         let root = log_directory(&env::temp_dir(), "khyzro-supersample-test")?;
         let runner = root.join("victory.exe");

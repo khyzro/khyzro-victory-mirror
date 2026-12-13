@@ -757,7 +757,7 @@ Names below are accepted by the runtime or launchers. Test and diagnostic keys s
 | `KHYZRO_WINDOW_IDLE_MS` | `VICTORY_WINDOW_IDLE_MS` | Compatibility alias |
 | `KHYZRO_WINDOW_IDLE_S` | `VICTORY_WINDOW_IDLE_S` | [shadow.rs](../crates/victory-gpu/src/shadow.rs) |
 | `KHYZRO_WINDOW_MODE` | `VICTORY_WINDOW_MODE` | Compatibility alias |
-| `KHYZRO_WINDOWS_BAR_16GB_MB` | `VICTORY_WINDOWS_BAR_16GB_MB` | [shadow.rs](../crates/victory-gpu/src/shadow.rs) |
+| `KHYZRO_WINDOWS_BAR_16GB_MB` | `VICTORY_WINDOWS_BAR_16GB_MB` | [launch.rs](../baslatici/src/launch.rs) |
 | `KHYZRO_WORKER_FOOTPRINT` | `VICTORY_WORKER_FOOTPRINT` | [refresh_tail.rs](../crates/victory-gpu/src/host/refresh_tail.rs) |
 | `KHYZRO_WORKER_GPU` | `VICTORY_WORKER_GPU` | [worker_gpu.rs](../crates/victory-gpu/src/host/worker_gpu.rs) |
 | `KHYZRO_WRITE_PATTERNS` | `VICTORY_WRITE_PATTERNS` | [generate.rs](../crates/victory-formats/src/texture/generate.rs) |

@@ -95,6 +95,13 @@ const OUTPUTS: &[(&str, Text)] = &[
     ),
     ("3840x2160", Text("3840×2160", "3840×2160")),
 ];
+const BUFFER_VRAM: &[(&str, Text)] = &[
+    ("4096", Text("Up to 4 GB (fastest)", "4 GB'a kadar (en hızlı)")),
+    ("3072", Text("Up to 3 GB", "3 GB'a kadar")),
+    ("2048", Text("Up to 2 GB", "2 GB'a kadar")),
+    ("1024", Text("Up to 1 GB", "1 GB'a kadar")),
+    ("512", Text("Up to 512 MB", "512 MB'a kadar")),
+];
 const FSR: &[(&str, Text)] = &[
     (
         "0",
@@ -289,6 +296,16 @@ fn display_items() -> Vec<Item> {
             ),
             Kind::Number(0.5, 2.0, 0.05),
             "0.667",
+        ),
+        item(
+            "VICTORY_WINDOWS_BAR_MB",
+            Text("Video memory for buffers", "Tamponlar için VRAM"),
+            Text(
+                "Keeps geometry buffers in video memory for higher FPS. Lower it if distant textures look blurry or video memory runs out. Cards under 15 GB use less, whatever is chosen.",
+                "Geometri tamponlarını ekran kartı belleğinde tutar, FPS'i artırır. Uzak dokular bulanıklaşırsa veya VRAM dolarsa düşür. 15 GB'tan küçük kartlarda seçime bakılmadan daha azı kullanılır.",
+            ),
+            Kind::Choice(BUFFER_VRAM),
+            "4096",
         ),
         item(
             "VICTORY_FSR_4K",
