@@ -456,7 +456,7 @@ impl Shader {
     }
 }
 
-#[cfg(all(windows, feature = "diagnostics"))]
+#[cfg(windows)]
 impl Shader {
     /// The program's name in its container (`CS_Name_1234abcd_Wrapped`
     /// without the hash and the end), or `unnamed` (as the replayer's
@@ -467,7 +467,7 @@ impl Shader {
 }
 
 /// [`Shader::program_name`] of `container`.
-#[cfg(any(test, all(windows, feature = "diagnostics")))]
+#[cfg(any(test, windows))]
 fn program_name(container: &[u8]) -> String {
     for run in container.split(|b| !(b.is_ascii_alphanumeric() || *b == b'_')) {
         if run.len() > 8 && run.ends_with(b"_Wrapped") {

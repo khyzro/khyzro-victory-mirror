@@ -7697,6 +7697,7 @@ impl Host {
         } else if ahead_of_writes() {
             batch.refresh_ahead(runs, |list, i| own.as_ref().is_some_and(|own| own.takes(list, i)));
         }
+        front_delay();
         prep_trace.mark(PrepPhase::Front);
         stage.next("submit: the lists' steps");
         let valid_fills = turn_prep.as_ref().map(|tp| &tp.valid_fills);
@@ -11321,3 +11322,21 @@ pub(crate) fn title_queue_kind(kind: u32) {
 
 #[cfg(test)]
 mod host_tests;
+
+
+/// `VICTORY_FRONT_DELAY_US=<µs>` (test only, default 0): spins that long on the
+/// submitting thread after each submission's front refresh, to measure how much
+/// the frame depends on the preparing time (O69 sensitivity test).
+fn front_delay() {
+    static US: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    let us = *US.get_or_init(|| {
+        victory_core::env::var("VICTORY_FRONT_DELAY_US").ok().and_then(|v| v.trim().parse().ok()).unwrap_or(0)
+    });
+    if us == 0 {
+        return;
+    }
+    let until = std::time::Instant::now() + std::time::Duration::from_micros(us);
+    while std::time::Instant::now() < until {
+        std::hint::spin_loop();
+    }
+}

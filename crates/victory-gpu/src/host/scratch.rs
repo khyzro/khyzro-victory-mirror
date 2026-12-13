@@ -366,8 +366,17 @@ pub(super) fn shared_spare_limit(limited: bool) -> u64 {
     if limited { SHARED_SPARE_MOST_LIMITED } else { SHARED_SPARE_MOST }
 }
 
-pub(super) fn shared_bucket_for(size: u64, nvidia_mode: bool) -> u64 {
-    if nvidia_mode && size > 0 && size <= SHARED_SPARE_MAX_ONE {
+pub(crate) fn shared_bucket_on() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        let on = victory_core::env::var_os("VICTORY_SHARED_BUCKET").is_none_or(|v| v != "0");
+        tracing::info!(on, "shared resident buffers bucketed to powers of two (VICTORY_SHARED_BUCKET)");
+        on
+    })
+}
+
+pub(super) fn shared_bucket_for(size: u64, bucket: bool) -> u64 {
+    if bucket && size > 0 && size <= SHARED_SPARE_MAX_ONE {
         size.max(SHARED_SPARE_MIN_BUCKET).next_power_of_two()
     } else {
         size
@@ -399,7 +408,7 @@ fn trace_shared_reserve(alloc: u64, size: u64, ready: bool) {
 }
 
 pub(crate) fn take_shared_buffer(host: &Host, size: u64, zero: bool) -> Option<(ID3D12Resource, *mut u8)> {
-    let alloc = shared_bucket_for(size, victory_shader::emit::nvidia_mode());
+    let alloc = shared_bucket_for(size, shared_bucket_on() || victory_shader::emit::nvidia_mode());
     let limited = crate::residency::limited_host_ram();
     let eligible = shared_spare_eligible(alloc, limited);
     let spare = if eligible {
@@ -519,7 +528,7 @@ fn shared_limit_for(spare: &Spare<Chunk>, size: u64, limit: u64, limited: bool) 
 }
 
 pub(crate) fn give_shared_buffer(buffer: ID3D12Resource, data: *mut u8, size: u64) {
-    let alloc = shared_bucket_for(size, victory_shader::emit::nvidia_mode());
+    let alloc = shared_bucket_for(size, shared_bucket_on() || victory_shader::emit::nvidia_mode());
     let limited = crate::residency::limited_host_ram();
     if !shared_spare_eligible(alloc, limited) || crate::residency::pressured() || crate::commit::low() {
         return;
@@ -602,4 +611,25 @@ pub(super) fn give_list_uploads(uploads: &mut Vec<HeldUpload>) {
         }
     }
     drop(freed);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{SHARED_SPARE_MAX_ONE, SHARED_SPARE_MIN_BUCKET, shared_bucket_for};
+
+    #[test]
+    fn shared_bucket_rounds_small_and_mid_sizes_to_reusable_classes() {
+        assert_eq!(shared_bucket_for(0, true), 0);
+        assert_eq!(shared_bucket_for(4096, true), SHARED_SPARE_MIN_BUCKET);
+        assert_eq!(shared_bucket_for(65_536, true), 65_536);
+        assert_eq!(shared_bucket_for(196_608, true), 262_144);
+        assert_eq!(shared_bucket_for(3_145_728, true), 4 << 20);
+        assert_eq!(shared_bucket_for(SHARED_SPARE_MAX_ONE, true), SHARED_SPARE_MAX_ONE);
+        assert_eq!(shared_bucket_for(SHARED_SPARE_MAX_ONE + 4096, true), SHARED_SPARE_MAX_ONE + 4096);
+        // Idempotent when called again on `give_shared_buffer`.
+        let alloc = shared_bucket_for(786_432, true);
+        assert_eq!(shared_bucket_for(alloc, true), alloc);
+        // Opt-out (`bucket = false`) keeps exact byte sizes.
+        assert_eq!(shared_bucket_for(196_608, false), 196_608);
+    }
 }

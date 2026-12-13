@@ -419,18 +419,38 @@ pub fn run(
     // the title's stores of descriptor records tell the layer their slots.
     #[cfg(windows)]
     if execute && victory_hle::port_descriptors::on() {
-        use victory_loader::descriptor_sites::{Hooked, SITES, apply};
+        use victory_loader::descriptor_sites::{Hooked, SITES, apply, apply_extra};
         let size = image.info().size_of_image as usize;
+        let marks = victory_hle::port_descriptors::marks_address();
         let patched = if recomp_applied.tables_active {
             SITES.len()
         } else {
             // SAFETY: the image and the marks remain live for the run.
-            let done = unsafe { apply(image.base(), size, victory_hle::port_descriptors::marks_address(), &SITES) };
+            let done = unsafe { apply(image.base(), size, marks, &SITES) };
             let patched = done.iter().filter(|state| **state == Hooked::Done).count();
             if patched == SITES.len() { patched } else { 0 }
         };
-        println!("renderer port 2: {patched} of {} descriptor record stores of the title active", SITES.len());
-        victory_hle::port_descriptors::hooked(image.base(), size, patched);
+        let extra = if patched > 0
+            && victory_core::env::var_os("VICTORY_PORT_DESCRIPTORS_EXTRA")
+                .is_none_or(|v| v != "0")
+        {
+            // SAFETY: the image, `MARKS`, and `mark_copied` remain live for the run.
+            unsafe {
+                apply_extra(
+                    image.base(),
+                    size,
+                    marks,
+                    victory_hle::port_descriptors::mark_copied_address(),
+                )
+            }
+        } else {
+            0
+        };
+        println!(
+            "renderer port 2: {patched} of {} descriptor record stores (+{extra} extra) of the title active",
+            SITES.len()
+        );
+        victory_hle::port_descriptors::hooked(image.base(), size, patched + extra);
     }
     #[cfg(windows)]
     if execute && let Some(ms) = victory_loader::frame_rate::asked_interval_ms() {

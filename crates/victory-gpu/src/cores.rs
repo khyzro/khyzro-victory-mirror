@@ -575,11 +575,47 @@ fn process_set() -> usize {
     all
 }
 
+/// How the title's console processors are laid on the PC's when they are not
+/// free (`VICTORY_TITLE_PLACE`; O80, 13 Dec 2026). The title names console
+/// processors 0-13 (job workers 0-7, others 8-12, audio 13); taken as they
+/// are, with SMT on they are seven cores of the first complex, the eight job
+/// workers on four of them. `wide`: a set inside 0-13 becomes all of 0-13
+/// (the same seven cores, every thread on any of them). `spread`: console
+/// processor k becomes logical 2k mod 14 + 2k div 14, so 0-6 are the first
+/// processor of each of the seven cores and 7-13 the second: the job workers
+/// one to a core. Anything else (unset, `0`): as named.
+fn title_place_mode() -> u8 {
+    static MODE: std::sync::OnceLock<u8> = std::sync::OnceLock::new();
+    *MODE.get_or_init(|| match victory_core::env::var("VICTORY_TITLE_PLACE").ok().as_deref().map(str::trim) {
+        Some("wide") => 1,
+        Some("spread") => 2,
+        _ => 0,
+    })
+}
+
+/// [`title_place_mode`] applied to a named mask (group 0, at least 16
+/// processors in the process).
+fn title_mapped(named: usize, mode: u8) -> usize {
+    const CONSOLE: usize = 0x3fff;
+    if named == 0 || named & !CONSOLE != 0 {
+        return named;
+    }
+    match mode {
+        1 => CONSOLE,
+        2 => (0..14).filter(|k| named >> k & 1 != 0).fold(0, |m, k| m | 1 << (2 * k % 14 + 2 * k / 14)),
+        _ => named,
+    }
+}
+
 /// Puts `t` on the processors it is to run on now. Whether the system did.
 fn title_place(t: &TitleThread, n: usize, all: usize, free: bool) -> bool {
     use windows_sys::Win32::System::Threading::{SetThreadGroupAffinity, SetThreadIdealProcessor};
     let mut set = t.named;
     set.Mask = title_set(t.named.Mask, t.named.Group, all, free);
+    let mode = title_place_mode();
+    if !free && mode != 0 && t.named.Group == 0 && all.count_ones() >= 16 {
+        set.Mask = title_mapped(t.named.Mask, mode);
+    }
     // SAFETY: a handle kept open; plain data.
     let done = unsafe { SetThreadGroupAffinity(t.handle as _, &set, std::ptr::null_mut()) } != 0;
     if done
@@ -981,5 +1017,19 @@ mod tests {
             (0..16).map(|n| (n, 1, n as u8 / 2 * 2)).chain((16..24).map(|n| (n, 0, n as u8))).collect();
         assert_eq!(fast_sets(&sets, true), (0..16).collect::<Vec<_>>());
         assert_eq!(fast_sets(&sets, false), (0..16).collect::<Vec<_>>());
+    }
+}
+
+#[cfg(test)]
+mod title_place_tests {
+    use super::title_mapped;
+    #[test]
+    fn spread_puts_job_workers_one_to_a_core() {
+        assert_eq!(title_mapped(0xff, 2), 0x1557);
+        assert_eq!(title_mapped(0x3fff, 2), 0x3fff);
+        assert_eq!(title_mapped(0x2000, 2), 1 << 13);
+        assert_eq!(title_mapped(0x1f00, 1), 0x3fff);
+        assert_eq!(title_mapped(0xffff0000, 2), 0xffff0000);
+        assert_eq!(title_mapped(0xff, 0), 0xff);
     }
 }

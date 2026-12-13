@@ -2492,6 +2492,7 @@ pub(crate) fn log_recording_skips(frames: f64) {
     let repeated_fixed = FIXED_REPEATS.swap(0, Relaxed);
     tracing::info!(target: "victory::passes", frames, empty, repeated_fixed, "title commands skipped before recording");
     crate::draw::report_zero_operation(frames);
+    crate::draw::report_rt_resolve(frames);
 }
 
 fn count_dispatch() {

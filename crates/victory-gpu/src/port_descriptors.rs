@@ -536,6 +536,14 @@ unsafe fn copied(to: *mut u8, from: *const u8, n: usize, real: usize) -> *mut u8
     let real: Copy = unsafe { std::mem::transmute(real) };
     // SAFETY: by the caller.
     let out = unsafe { real(to, from, n) };
+    // SAFETY: `to..to+n` was just written by `real`.
+    unsafe { mark_copied_range(to as usize, n) };
+    out
+}
+
+/// Marks view records in `to..to+n` when that range overlaps [`MARKS`].
+#[inline]
+unsafe fn mark_copied_range(to: usize, n: usize) {
     let len = MARKS.len.load(Acquire);
     if len != 0 && n >= 4 {
         let start = MARKS.start.load(Relaxed);
@@ -557,7 +565,21 @@ unsafe fn copied(to: *mut u8, from: *const u8, n: usize, real: usize) -> *mut u8
             COPIES[1].fetch_add(marked, Relaxed);
         }
     }
-    out
+}
+
+/// Callback invoked by `victory_loader::descriptor_sites::apply_extra`'s
+/// built-in `memcpy` stubs after copying `n` bytes to `to`.
+///
+/// # Safety
+/// `to..to+n` must be readable memory just written by the title's copy.
+pub unsafe extern "system" fn mark_copied(to: usize, n: usize) {
+    // SAFETY: upheld by the copy stub caller.
+    unsafe { mark_copied_range(to, n) };
+}
+
+/// Address of [`mark_copied`] for `victory_loader::descriptor_sites::apply_extra`.
+pub fn mark_copied_address() -> usize {
+    mark_copied as *const () as usize
 }
 
 /// Marks slot `slot` of the marked heap (in it: checked by the caller).

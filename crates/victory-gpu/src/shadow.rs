@@ -849,7 +849,7 @@ fn exact_spare_most(limited: bool) -> u64 {
 }
 
 fn take_exact_buffer(host: &crate::host::Host, alloc: u64, zero: bool) -> Option<(ID3D12Resource, *mut u8)> {
-    if !victory_shader::emit::nvidia_mode() {
+    if !(crate::host::shared_bucket_on() || victory_shader::emit::nvidia_mode()) {
         return crate::host::take_shared_buffer(host, alloc, zero);
     }
     if alloc <= EXACT_SPARE_MAX_ONE {
@@ -2779,6 +2779,16 @@ pub(crate) fn kinds_line(frames: f64) {
     #[cfg(feature = "diagnostics")]
     {
         let v = INSPECT_SPLIT.each_ref().map(|a| a.swap(0, Ordering::Relaxed) as f64 / frames);
+        let t = STALE_SPLIT.each_ref().map(|a| a.swap(0, Ordering::Relaxed) as f64 / frames / 1e6);
+        let g = FILTER_GRAIN.each_ref().map(|a| a.swap(0, Ordering::Relaxed) as f64 / frames);
+        tracing::info!(
+            "O73 filter grain per frame: changed bytes lie in {:.0} parts of 4 KiB ({:.2} MB) and {:.0} pages of 64 KiB ({:.2} MB); inspected guarded {:.2} MB (written {:.2}), other {:.2} MB (written {:.2})",
+            g[0], g[0] * 4096.0 / 1e6, g[1], g[1] * 65536.0 / 1e6, g[2] / 1e6, g[4] / 1e6, g[3] / 1e6, g[5] / 1e6
+        );
+        tracing::info!(
+            "O73 refresh takes per frame: first take {:.2} MB; again, kernel-watched {:.2} MB (before parts {:.2}); again, guarded {:.2} MB (before parts {:.2})",
+            t[0], t[1], t[3], t[2], t[4]
+        );
         tracing::info!(
             "written pages told to refreshes per frame: soft table {:.1} MB in {:.0} refreshes, kernel watch {:.1} MB in {:.0}; the kernel reported {:.0} pages of 64 KiB, {:.0} parts of 4 KiB",
             v[0] / 1e6, v[2], v[1] / 1e6, v[3],
@@ -3151,6 +3161,10 @@ const KERNEL_PAGE: usize = 4096;
 /// refreshes of each.
 #[cfg(feature = "diagnostics")]
 static INSPECT_SPLIT: [AtomicU64; 4] = [const { AtomicU64::new(0) }; 4];
+#[cfg(feature = "diagnostics")]
+static STALE_SPLIT: [AtomicU64; 5] = [const { AtomicU64::new(0) }; 5];
+#[cfg(feature = "diagnostics")]
+static FILTER_GRAIN: [AtomicU64; 6] = [const { AtomicU64::new(0) }; 6];
 
 /// Whether a refresh looks if what counts as written is only what a landing
 /// put there, and then sends nothing of it up (`VICTORY_LAND_ECHO=0`: it copies
@@ -3911,7 +3925,7 @@ impl Drop for Shadow {
         {
             if self.mapped {
                 give_mapped_card_buffer(self.buffer.clone(), self.data, self.shared_cap);
-            } else if victory_shader::emit::nvidia_mode()
+            } else if (crate::host::shared_bucket_on() || victory_shader::emit::nvidia_mode())
                 && !self.window
                 && self.shared_cap <= EXACT_SPARE_MAX_ONE
             {
@@ -6593,11 +6607,26 @@ impl Shadow {
             runs.push(((first * PAGE).max(from), ((last + 1) * PAGE).min(to), known));
         }
         let guarded = self.watched.load(Ordering::Relaxed) == GUARDED;
+        #[cfg(feature = "diagnostics")]
+        let known_before: usize = runs.iter().filter(|r| r.2).map(|r| r.1 - r.0).sum();
         let runs = if again_at.is_empty() || (guarded && !crate::soft::dirty_parts_on()) {
             runs
         } else {
             by_parts(runs, &again_at, &crate::watch::parts_written_in_views(&again_at, guarded))
         };
+        #[cfg(feature = "diagnostics")]
+        {
+            // O73: what a refresh takes, by why (first take, again by the
+            // kernel's parts, again in guarded memory), and the again bytes
+            // before the parts were applied.
+            let (mut first, mut again) = (0u64, 0u64);
+            for r in &runs {
+                if r.2 { again += (r.1 - r.0) as u64 } else { first += (r.1 - r.0) as u64 }
+            }
+            STALE_SPLIT[0].fetch_add(first, Ordering::Relaxed);
+            STALE_SPLIT[if guarded { 2 } else { 1 }].fetch_add(again, Ordering::Relaxed);
+            STALE_SPLIT[if guarded { 4 } else { 3 }].fetch_add(known_before as u64, Ordering::Relaxed);
+        }
         #[cfg(feature = "refresh_trace")]
         if trace_refresh_detail(to - from) {
             let (mut first_bytes, mut changed_bytes) = (0, 0);
@@ -6921,6 +6950,8 @@ impl Shadow {
         let mut physical_dirty = Vec::<(usize, usize)>::new();
         #[cfg(any(feature = "diagnostics", feature = "refresh_trace"))]
         let (mut read_ns, mut hash_store_ns) = (0u64, 0u64);
+        #[cfg(feature = "diagnostics")]
+        let (mut last4k, mut last64k, mut ch4k, mut ch64k) = (usize::MAX, usize::MAX, 0u64, 0u64);
         #[cfg(any(feature = "diagnostics", feature = "refresh_trace"))]
         let (mut read_calls, mut sparse_reads) = (0u32, 0u32);
         TITLE.with_borrow_mut(|title| {
@@ -6985,6 +7016,12 @@ impl Shadow {
                         };
                         filter[b].store(store, Ordering::Relaxed);
                         sent += (hi - lo) as u64;
+                        #[cfg(feature = "diagnostics")]
+                        {
+                            let (p4, p64) = ((start + lo) >> 12, (start + lo) >> 16);
+                            if p4 != last4k { last4k = p4; ch4k += 1; }
+                            if p64 != last64k { last64k = p64; ch64k += 1; }
+                        }
                         if self.physical.is_some() {
                             match physical_dirty.last_mut() {
                                 Some(last) if last.1 == lo => last.1 = hi,
@@ -7008,6 +7045,13 @@ impl Shadow {
         FILTER[1].fetch_add(same, Ordering::Relaxed);
         FILTER[2].fetch_add(sent, Ordering::Relaxed);
         FILTER[3].fetch_add(wrong, Ordering::Relaxed);
+        #[cfg(feature = "diagnostics")]
+        {
+            FILTER_GRAIN[0].fetch_add(ch4k, Ordering::Relaxed);
+            FILTER_GRAIN[1].fetch_add(ch64k, Ordering::Relaxed);
+            FILTER_GRAIN[if self.watched.load(Ordering::Relaxed) == GUARDED { 2 } else { 3 }].fetch_add((to - from) as u64, Ordering::Relaxed);
+            FILTER_GRAIN[if self.watched.load(Ordering::Relaxed) == GUARDED { 4 } else { 5 }].fetch_add(sent, Ordering::Relaxed);
+        }
         #[cfg(any(feature = "diagnostics", feature = "refresh_trace"))]
         if let Some(trace) = trace {
             tracing::info!(target: "victory::refresh_detail", shadow = self.id, from, to,

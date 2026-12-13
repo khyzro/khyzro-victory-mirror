@@ -18,6 +18,7 @@ mod launch;
 mod launch_defaults;
 mod profiles;
 mod setup;
+mod supersample;
 mod theme;
 mod warm;
 
@@ -283,10 +284,10 @@ fn display_items() -> Vec<Item> {
             "VICTORY_RENDER_SCALE",
             Text("Internal resolution scale", "İç çözünürlük ölçeği"),
             Text(
-                "Scene size relative to output. 1.0 matches the output resolution and 0.5 halves it. The game scales up the image.",
-                "Sahnenin çizildiği boyut, çıkışın oranı olarak (1,0 = çıkışla aynı; 0,5 = yarısı). Oyunun kendi ölçekleyicisi büyütür.",
+                "Scene size relative to output. Below 1.0 the game scales the image up. Above 1.0 the scene is drawn larger, up to 4K, and scaled down for a sharper image at a high GPU cost. FSR ignores this setting.",
+                "Sahnenin çizildiği boyut, çıkışın oranı olarak. 1,0'ın altında oyun görüntüyü büyütür. Üstünde sahne 4K'ya kadar daha büyük çizilip küçültülür: daha net, ama GPU'ya ağır. FSR açıkken kullanılmaz.",
             ),
-            Kind::Number(0.5, 1.0, 0.05),
+            Kind::Number(0.5, 2.0, 0.05),
             "0.667",
         ),
         item(
@@ -320,6 +321,16 @@ fn display_items() -> Vec<Item> {
             "0",
         ),
         item(
+            "VICTORY_FSR_FRAMEGEN_ASYNC",
+            Text("Frame generation on async compute", "Kare üretimi async hesaplamada"),
+            Text(
+                "Generates frames on the async compute queue. Fixed on Dec 13 (no device loss). Turn off if frame generation crashes.",
+                "Kare üretimini ayrı hesaplama kuyruğunda yapar. 13.12'de aygıt kaybı düzeltildi. Kare üretimi çökerse kapat.",
+            ),
+            Kind::Toggle,
+            "1",
+        ),
+        item(
             "VICTORY_RT_PRESET",
             Text("Ray tracing", "Işın izleme"),
             Text(
@@ -348,6 +359,16 @@ fn display_items() -> Vec<Item> {
             ),
             Kind::Number(0.25, 16.0, 0.25),
             "1.0",
+        ),
+        item(
+            "VICTORY_VEHICLE_LOD_BIAS",
+            Text("Vehicle LOD bias", "Araç detay mesafesi"),
+            Text(
+                "Higher values use simpler distant traffic models sooner (0 = game default; 0.5–1.25 improves highway and city driving FPS).",
+                "Büyük = uzaktaki trafik araçları daha erken sadeleşir, sürüş FPS'ini artırır (0 = oyunun varsayılanı; sürüş için 0,5–1,25 önerilir).",
+            ),
+            Kind::Number(0.0, 3.0, 0.25),
+            "0",
         ),
         item(
             "VICTORY_GLASS_SSR",
@@ -614,6 +635,16 @@ fn experimental_items() -> Vec<Item> {
             Text("Defaults to full preparation.", "Varsayılan tam hazırlık."),
             Kind::Choice(SUBMIT_PREP),
             "full",
+        ),
+        item(
+            "VICTORY_LANE_CORE",
+            Text("Own core for the submitting thread", "Gönderim iş parçacığına ayrı çekirdek"),
+            Text(
+                "Dec 13: +0.8 FPS over three 2+2 runs, p99 unchanged. On by default.",
+                "13.12: üç 2+2 ölçümde +0,8 FPS, p99 aynı. Varsayılan açık.",
+            ),
+            Kind::Toggle,
+            "1",
         ),
         item(
             "VICTORY_PREP_LIGHT_HOLDS",
@@ -1143,6 +1174,14 @@ impl App {
                 "Kare üretimi için FSR ölçeklemeyi de aç.",
             ));
         }
+        if !matches!(get("VICTORY_FSR_4K"), "" | "0")
+            && get("VICTORY_RENDER_SCALE").parse::<f64>().is_ok_and(|scale| scale > 1.0)
+        {
+            v.push(lang.tr(
+                "FSR sets the internal resolution. Turn FSR upscaling off to use a scale above 1.0.",
+                "FSR açıkken iç çözünürlüğü FSR belirler. 1,0 üstü ölçek için FSR ölçeklemeyi kapat.",
+            ));
+        }
         if get("VICTORY_FSR_4K") != "0"
             && !get("VICTORY_FSR_4K").is_empty()
             && !env.contains_key(env_keys::canonical("VICTORY_FIDELITYFX_DIR"))
@@ -1321,6 +1360,22 @@ impl App {
                 }
                 Kind::Number(lo, hi, step) => {
                     let mut x: f64 = value.parse().unwrap_or(*lo);
+                    // The scene's size in pixels, and no scale past 4K.
+                    let output = (key == env_keys::canonical("VICTORY_RENDER_SCALE"))
+                        .then(|| {
+                            let output = env_keys::canonical("VICTORY_OUTPUT");
+                            let asked = saved
+                                .overrides
+                                .get(output)
+                                .or_else(|| runtime.base.get(output))
+                                .map(String::as_str)
+                                .or_else(|| saved.profile.default_value(output, saved.runner))
+                                .or_else(|| runtime.defaults.get(output).map(String::as_str))?;
+                            supersample::output_size(asked)
+                        })
+                        .flatten();
+                    let hi = &output.map_or(*hi, supersample::highest_scale);
+                    x = x.min(*hi);
                     let mut slider = egui::Slider::new(&mut x, *lo..=*hi).step_by(*step);
                     if *step < 0.01 {
                         slider = slider.fixed_decimals(3);
@@ -1328,6 +1383,17 @@ impl App {
                     let r = ui.add(slider);
                     if r.changed() {
                         new = Some(slider_value(x, *step));
+                    }
+                    if let Some(output) = output {
+                        let (width, height) = supersample::scene_size(output, x);
+                        ui.label(
+                            egui::RichText::new(format!(
+                                "{} {width}×{height}",
+                                lang.tr("Scene:", "İç çözünürlük:")
+                            ))
+                            .color(theme::MUTED)
+                            .small(),
+                        );
                     }
                 }
                 Kind::Text => {
@@ -2105,6 +2171,7 @@ fn dry_run(out: &Path) {
         "VICTORY_DLSS_FRAMEGEN",
         "VICTORY_LOD_SCALE",
         "VICTORY_SMALL_CULL",
+        "VICTORY_VEHICLE_LOD_BIAS",
     ] {
         let value = app.effective(key);
         if !value.is_empty() {

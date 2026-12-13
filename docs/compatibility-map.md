@@ -206,6 +206,7 @@ Names below are accepted by the runtime or launchers. Test and diagnostic keys s
 | `KHYZRO_FROZEN_UAV_CENSUS` | `VICTORY_FROZEN_UAV_CENSUS` | [host.rs](../crates/victory-gpu/src/descriptor/host.rs) |
 | `KHYZRO_FSR_4K` | `VICTORY_FSR_4K` | [launch.rs](../baslatici/src/launch.rs) |
 | `KHYZRO_FSR_FRAMEGEN` | `VICTORY_FSR_FRAMEGEN` | [launch.rs](../baslatici/src/launch.rs) |
+| `KHYZRO_FSR_FRAMEGEN_ASYNC` | `VICTORY_FSR_FRAMEGEN_ASYNC` | [launch_defaults.rs](../baslatici/src/launch_defaults.rs) |
 | `KHYZRO_FSR_PC` | `VICTORY_FSR_PC` | Compatibility alias |
 | `KHYZRO_FSR_VERSION` | `VICTORY_FSR_VERSION` | [launch.rs](../baslatici/src/launch.rs) |
 | `KHYZRO_FULL_SMALL_KB` | `VICTORY_FULL_SMALL_KB` | [host.rs](../crates/victory-gpu/src/descriptor/host.rs) |
@@ -284,6 +285,7 @@ Names below are accepted by the runtime or launchers. Test and diagnostic keys s
 | `KHYZRO_KEYMAP` | `VICTORY_KEYMAP` | [launch.rs](../baslatici/src/launch.rs) |
 | `KHYZRO_L0_BUFFER_CENSUS` | `VICTORY_L0_BUFFER_CENSUS` | [shadow.rs](../crates/victory-gpu/src/shadow.rs) |
 | `KHYZRO_LAND_HELPER` | `VICTORY_LAND_HELPER` | [host.rs](../crates/victory-gpu/src/host.rs) |
+| `KHYZRO_LANDED_WAIT_OUTSIDE_JOURNAL` | `VICTORY_LANDED_WAIT_OUTSIDE_JOURNAL` | [launch_defaults.rs](../baslatici/src/launch_defaults.rs) |
 | `KHYZRO_LANE_CORE` | `VICTORY_LANE_CORE` | [launch_defaults.rs](../baslatici/src/launch_defaults.rs) |
 | `KHYZRO_LANE_PRIORITY` | `VICTORY_LANE_PRIORITY` | [launch_defaults.rs](../baslatici/src/launch_defaults.rs) |
 | `KHYZRO_LARGE_CARD_POOL` | `VICTORY_LARGE_CARD_POOL` | [card_pool.rs](../crates/victory-gpu/src/card_pool.rs) |
@@ -435,6 +437,7 @@ Names below are accepted by the runtime or launchers. Test and diagnostic keys s
 | `KHYZRO_PORT_DESCRIPTORS` | `VICTORY_PORT_DESCRIPTORS` | [launch_defaults.rs](../baslatici/src/launch_defaults.rs) |
 | `KHYZRO_PORT_DESCRIPTORS_CHECK` | `VICTORY_PORT_DESCRIPTORS_CHECK` | [port_descriptors.rs](../crates/victory-gpu/src/port_descriptors.rs) |
 | `KHYZRO_PORT_DESCRIPTORS_EVERY` | `VICTORY_PORT_DESCRIPTORS_EVERY` | [port_descriptors.rs](../crates/victory-gpu/src/port_descriptors.rs) |
+| `KHYZRO_PORT_DESCRIPTORS_EXTRA` | `VICTORY_PORT_DESCRIPTORS_EXTRA` | [launch_defaults.rs](../baslatici/src/launch_defaults.rs) |
 | `KHYZRO_PORT_EXACT_PLACED` | `VICTORY_PORT_EXACT_PLACED` | [port.rs](../crates/victory-gpu/src/port.rs) |
 | `KHYZRO_PORT_GUARD` | `VICTORY_PORT_GUARD` | [launch_defaults.rs](../baslatici/src/launch_defaults.rs) |
 | `KHYZRO_PORT_GUARD_PLAN` | `VICTORY_PORT_GUARD_PLAN` | [watch.rs](../crates/victory-gpu/src/watch.rs) |
@@ -568,6 +571,7 @@ Names below are accepted by the runtime or launchers. Test and diagnostic keys s
 | `KHYZRO_SHARED_2M_RESERVE` | `VICTORY_SHARED_2M_RESERVE` | [scratch.rs](../crates/victory-gpu/src/host/scratch.rs) |
 | `KHYZRO_SHARED_4M_RESERVE` | `VICTORY_SHARED_4M_RESERVE` | [scratch.rs](../crates/victory-gpu/src/host/scratch.rs) |
 | `KHYZRO_SHARED_8M_RESERVE` | `VICTORY_SHARED_8M_RESERVE` | [launch.rs](../baslatici/src/launch.rs) |
+| `KHYZRO_SHARED_BUCKET` | `VICTORY_SHARED_BUCKET` | [launch_defaults.rs](../baslatici/src/launch_defaults.rs) |
 | `KHYZRO_SHARED_REFILL` | `VICTORY_SHARED_REFILL` | [scratch.rs](../crates/victory-gpu/src/host/scratch.rs) |
 | `KHYZRO_SHARED_SECTION_SHADOW` | `VICTORY_SHARED_SECTION_SHADOW` | [shadow.rs](../crates/victory-gpu/src/shadow.rs) |
 | `KHYZRO_SHARED_SMALL_RESERVE` | `VICTORY_SHARED_SMALL_RESERVE` | [scratch.rs](../crates/victory-gpu/src/host/scratch.rs) |
@@ -578,6 +582,7 @@ Names below are accepted by the runtime or launchers. Test and diagnostic keys s
 | `KHYZRO_SKIP_BINK` | `VICTORY_SKIP_BINK` | [launch.rs](../baslatici/src/launch.rs) |
 | `KHYZRO_SKIP_EMPTY_LISTS` | `VICTORY_SKIP_EMPTY_LISTS` | [launch_defaults.rs](../baslatici/src/launch_defaults.rs) |
 | `KHYZRO_SKIP_FORWARD` | `VICTORY_SKIP_FORWARD` | [launch_defaults.rs](../baslatici/src/launch_defaults.rs) |
+| `KHYZRO_SKIP_RT_RESOLVE` | `VICTORY_SKIP_RT_RESOLVE` | [draw.rs](../crates/victory-gpu/src/draw.rs) |
 | `KHYZRO_SKIP_WRITTEN_STAGING` | `VICTORY_SKIP_WRITTEN_STAGING` | [gpu_written.rs](../crates/victory-gpu/src/texture/gpu_written.rs) |
 | `KHYZRO_SMALL_BUFFER_BARRIER_LIMIT` | `VICTORY_SMALL_BUFFER_BARRIER_LIMIT` | [barrier_census.rs](../crates/victory-gpu/src/list/barrier_census.rs) |
 | `KHYZRO_SMALL_BUFFER_BARRIER_SET` | `VICTORY_SMALL_BUFFER_BARRIER_SET` | [barrier_census.rs](../crates/victory-gpu/src/list/barrier_census.rs) |
@@ -706,7 +711,7 @@ Names below are accepted by the runtime or launchers. Test and diagnostic keys s
 | `KHYZRO_UPSCALE_TRACE` | `VICTORY_UPSCALE_TRACE` | [upscale_census.rs](../crates/victory-gpu/src/pipeline/upscale_census.rs) |
 | `KHYZRO_UPSCALER` | `VICTORY_UPSCALER` | [launch_defaults.rs](../baslatici/src/launch_defaults.rs) |
 | `KHYZRO_VEHICLE_COLOR_SAMPLES` | `VICTORY_VEHICLE_COLOR_SAMPLES` | [facade_lod.rs](../crates/victory-shader/src/emit/facade_lod.rs) |
-| `KHYZRO_VEHICLE_LOD_BIAS` | `VICTORY_VEHICLE_LOD_BIAS` | [detail.rs](../crates/victory-loader/src/detail.rs) |
+| `KHYZRO_VEHICLE_LOD_BIAS` | `VICTORY_VEHICLE_LOD_BIAS` | [launch_defaults.rs](../baslatici/src/launch_defaults.rs) |
 | `KHYZRO_VERIFY_TEXTURE_FLIPS` | `VICTORY_VERIFY_TEXTURE_FLIPS` | [host.rs](../crates/victory-gpu/src/descriptor/host.rs) |
 | `KHYZRO_VIEW_EVICT` | `VICTORY_VIEW_EVICT` | [descriptor.rs](../crates/victory-gpu/src/descriptor.rs) |
 | `KHYZRO_VIEW_FILLER` | `VICTORY_VIEW_FILLER` | [descriptor.rs](../crates/victory-gpu/src/descriptor.rs) |

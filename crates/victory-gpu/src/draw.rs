@@ -945,11 +945,34 @@ const fn heap_spread() -> bool {
 struct HeapRanges<T> {
     dense: Vec<(u32, T, u64, u64)>,
     pos: Vec<u32>,
+    /// A bit for each slot that is there ([`HeapRanges::gone`]).
+    held: Vec<u64>,
+}
+
+/// Whether a pass leaves what the slots it looks at again held where it is,
+/// and writes only what changed (`VICTORY_HEAP_KEEP_RANGES=1`; `check`: that,
+/// and the former way beside it, the two compared after every pass).
+///
+/// A sixteenth of the slots was forgotten in front of the look and nearly all
+/// of them set again as they were: 1.3 ms a frame of the one thread the
+/// submission waits for, and the removals left the slots out of order, so the
+/// join by host copy looked up its table slot by slot (O83, 13 Dec 2026).
+fn heap_keep() -> (bool, bool) {
+    static MODE: std::sync::OnceLock<(bool, bool)> = std::sync::OnceLock::new();
+    *MODE.get_or_init(|| {
+        let mode = match victory_core::env::var("VICTORY_HEAP_KEEP_RANGES").ok().as_deref() {
+            Some("1") => (true, false),
+            Some("check") => (true, true),
+            _ => (false, false),
+        };
+        tracing::info!(keep = mode.0, check = mode.1, "heap pass: ranges kept in place (VICTORY_HEAP_KEEP_RANGES)");
+        mode
+    })
 }
 
 impl<T> Default for HeapRanges<T> {
     fn default() -> Self {
-        Self { dense: Vec::new(), pos: Vec::new() }
+        Self { dense: Vec::new(), pos: Vec::new(), held: Vec::new() }
     }
 }
 
@@ -969,6 +992,8 @@ fn sweep_per_heap() -> bool {
 pub(crate) struct BufferSweep {
     passes: u64,
     ranges: HeapRanges<std::sync::Arc<crate::shadow::Shadow>>,
+    /// What the former way would hold, copies by address ([`heap_keep`]'s check).
+    reference: HeapRanges<usize>,
     // Last refresh frame and covered interval for throttled, unwatched copies.
     unwatched: std::collections::HashMap<u64, (u64, u64, u64)>,
 }
@@ -992,6 +1017,7 @@ impl<T> HeapRanges<T> {
         for &(slot, _, _, _) in &self.dense {
             self.pos[slot as usize] = Self::ABSENT;
         }
+        self.held.fill(0);
         self.dense.clear();
     }
 
@@ -1007,6 +1033,7 @@ impl<T> HeapRanges<T> {
                 }
                 let p = p as usize;
                 self.pos[idx] = Self::ABSENT;
+                self.held[idx / 64] &= !(1 << (idx % 64));
                 let last = self.dense.len() - 1;
                 self.dense.swap_remove(p);
                 if p != last {
@@ -1025,6 +1052,10 @@ impl<T> HeapRanges<T> {
                     let next = self.dense.len() as u32;
                     self.dense.push((slot, value, from, to));
                     self.pos[idx] = next;
+                    if idx / 64 >= self.held.len() {
+                        self.held.resize(idx / 64 + 1, 0);
+                    }
+                    self.held[idx / 64] |= 1 << (idx % 64);
                 }
             }
         }
@@ -1042,6 +1073,7 @@ impl<T> HeapRanges<T> {
             let slot = self.dense[i].0;
             if slot % parts == target {
                 self.pos[slot as usize] = Self::ABSENT;
+                self.held[slot as usize / 64] &= !(1 << (slot % 64));
                 let last = self.dense.len() - 1;
                 self.dense.swap_remove(i);
                 if i != last {
@@ -1052,6 +1084,27 @@ impl<T> HeapRanges<T> {
                 i += 1;
             }
         }
+    }
+
+    /// The slots of one of `parts` parts (a divisor of 64) that are there and
+    /// not among `now`, that part's slots in order: those that hold no buffer
+    /// view any more.
+    fn gone(&self, part: u32, parts: u32, now: &[u32]) -> Vec<u32> {
+        debug_assert!(parts > 0 && 64 % parts == 0 && now.is_sorted());
+        let mask = (part % parts..64).step_by(parts as usize).fold(0u64, |mask, bit| mask | 1 << bit);
+        let (mut now, mut gone) = (now.iter().copied().peekable(), Vec::new());
+        for (n, &word) in self.held.iter().enumerate() {
+            let mut bits = word & mask;
+            while bits != 0 {
+                let slot = n as u32 * 64 + bits.trailing_zeros();
+                bits &= bits - 1;
+                while now.next_if(|&s| s < slot).is_some() {}
+                if now.peek() != Some(&slot) {
+                    gone.push(slot);
+                }
+            }
+        }
+        gone
     }
 
     fn ranges(&self) -> impl Iterator<Item = (&T, u64, u64)> {
@@ -1098,6 +1151,47 @@ mod heap_range_tests {
         }
         ranges.clear();
         assert_eq!(ranges.ranges().count(), 0);
+    }
+
+    /// Kept in place, with the slots that went taken out, the ranges are what
+    /// forgetting a part and setting it again leaves.
+    #[test]
+    fn kept_ranges_are_those_set_again() {
+        let parts = HEAP_ROUND as u32;
+        let (mut kept, mut former) = (HeapRanges::default(), HeapRanges::default());
+        let mut seed = 7u64;
+        let mut next = move || {
+            seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+            (seed >> 33) as u32
+        };
+        let mut heap = vec![None::<u64>; 1000];
+        for pass in 0..200u32 {
+            let mut changed = std::collections::BTreeSet::new();
+            for _ in 0..40 {
+                let slot = next() % 1000;
+                heap[slot as usize] = (!next().is_multiple_of(3)).then(|| u64::from(next() % 5));
+                changed.insert(slot);
+            }
+            let part = pass % parts;
+            let mut slots: Vec<u32> = (0..1000).filter(|s| s % parts == part && heap[*s as usize].is_some()).collect();
+            former.forget_part(part, parts);
+            for slot in kept.gone(part, parts, &slots) {
+                kept.set(slot, None);
+            }
+            slots.extend(changed.into_iter().filter(|s| s % parts != part));
+            for slot in slots {
+                // (A view of nothing that can be shown: 4.)
+                let shown = heap[slot as usize].filter(|&v| v != 4).map(|v| ((), v, v + 1));
+                former.set(slot, shown);
+                if kept.get(slot).map(|(_, a, b)| ((), a, b)) != shown {
+                    kept.set(slot, shown);
+                }
+            }
+            for slot in 0..1000 {
+                assert_eq!(kept.get(slot), former.get(slot), "pass {pass}, slot {slot}");
+            }
+            assert_eq!(kept.ranges().count(), former.ranges().count());
+        }
     }
 
     /// The spans of 4,400 copies from the ranges of 72,000 slots, as a pass
@@ -1792,18 +1886,30 @@ fn heap_buffer_pass(heap: &crate::descriptor::Heap, host: &crate::descriptor::ho
     // released resource goes stale without a write, and a slot written
     // before its memory had a host copy is only made then.
     let mut kept = host.buffer_sweep.lock().unwrap_or_else(|e| e.into_inner());
-    let BufferSweep { passes, ranges, unwatched } = &mut *kept;
+    let BufferSweep { passes, ranges, reference, unwatched } = &mut *kept;
+    let (keep, check) = heap_keep();
     let changed = host.buffer_changes();
     HEAP_BUFFER_LOOKED[1].fetch_add(changed.len() as u64, Ordering::Relaxed);
     let all = *passes == 0 || (*passes % HEAP_ROUND == 0 && !heap_spread());
     let slots = if all {
         ranges.clear();
+        reference.clear();
         host.buffer_slots()
     } else if heap_spread() {
         // The written ones, and this pass's part of the others.
         let (part, parts) = ((*passes % HEAP_ROUND) as u32, HEAP_ROUND as u32);
-        ranges.forget_part(part, parts);
+        if !keep {
+            ranges.forget_part(part, parts);
+        }
         let mut slots = host.buffer_slots_of::<{ HEAP_ROUND as u32 }>(part);
+        if keep {
+            for slot in ranges.gone(part, parts, &slots) {
+                ranges.set(slot, None);
+            }
+            if check {
+                reference.forget_part(part, parts);
+            }
+        }
         slots.extend(changed.into_iter().filter(|&s| s % parts != part));
         slots
     } else {
@@ -1868,7 +1974,7 @@ fn heap_buffer_pass(heap: &crate::descriptor::Heap, host: &crate::descriptor::ho
     // round-robin part above are disjoint. Compare a freshly resolved view
     // with its old range before passing a write back to the aside thread.
     static SKIP_IDENTICAL: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    let skip_identical = *SKIP_IDENTICAL.get_or_init(|| {
+    let skip_identical = keep || *SKIP_IDENTICAL.get_or_init(|| {
         victory_core::env::var_os("VICTORY_HEAP_SKIP_IDENTICAL").is_some_and(|value| value == "1")
     });
     type Refresh = crate::host::aside::Refresh;
@@ -1879,6 +1985,8 @@ fn heap_buffer_pass(heap: &crate::descriptor::Heap, host: &crate::descriptor::ho
     #[derive(Default)]
     struct Looked {
         updates: Vec<SlotUpdate>,
+        /// All that was found, for the check.
+        found: Vec<(u32, Option<(usize, u64, u64)>)>,
         #[cfg(feature = "diagnostics")]
         identical: u64,
     }
@@ -1890,7 +1998,12 @@ fn heap_buffer_pass(heap: &crate::descriptor::Heap, host: &crate::descriptor::ho
             let mut looked = Looked::default();
             crate::shadow::with_held_scope(|| {
                 for &index in parts[n] {
-                    match look(index) {
+                    let shown = look(index);
+                    if check {
+                        let found = shown.as_ref().map(|((copy, from, to), _)| (std::sync::Arc::as_ptr(copy) as usize, *from, *to));
+                        looked.found.push((index, found));
+                    }
+                    match shown {
                         Some(((copy, from, to), written))
                             if skip_identical && ranges_ref.get(index).is_some_and(|(old, low, high)| {
                                 std::sync::Arc::ptr_eq(old, &copy) && (low, high) == (from, to)
@@ -1942,6 +2055,9 @@ fn heap_buffer_pass(heap: &crate::descriptor::Heap, host: &crate::descriptor::ho
         {
             identical += part.identical;
         }
+        for (index, found) in part.found {
+            reference.set(index, found);
+        }
         for update in part.updates {
             match update {
                 SlotUpdate::Set(index, shows) => {
@@ -1961,6 +2077,22 @@ fn heap_buffer_pass(heap: &crate::descriptor::Heap, host: &crate::descriptor::ho
     if let Some(stage) = &mut tail {
         stage.args(identical, slots.len() as u64);
         stage.next("heap views: publish picked writes");
+    }
+    if check {
+        static CHECKED: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
+        let wrong = reference
+            .dense
+            .iter()
+            .filter(|&&(slot, copy, from, to)| {
+                ranges.get(slot).map(|(c, f, t)| (std::sync::Arc::as_ptr(c) as usize, f, t)) != Some((copy, from, to))
+            })
+            .count()
+            + ranges.dense.len().abs_diff(reference.dense.len());
+        let wrongs = CHECKED[1].fetch_add(wrong as u64, Ordering::Relaxed) + wrong as u64;
+        let checked = CHECKED[0].fetch_add(1, Ordering::Relaxed) + 1;
+        if wrong != 0 || checked.is_multiple_of(300) {
+            tracing::warn!(checked, wrong, wrongs, slots = reference.dense.len(), "heap ranges kept in place compared with the former way");
+        }
     }
     if crate::picked::on() {
         crate::picked::shown(unordered, all);
@@ -4761,6 +4893,8 @@ impl State {
             once!("a dispatch with a graphics pipeline");
             return;
         }
+        #[cfg(all(windows, feature = "diagnostics"))]
+        crate::indirect_census::direct_dispatch(p);
         if self.skip_zero_operation(list, p, flags) {
             // Retain pending barrier ordering and the ordinary conservative
             // UAV/clamp accounting. Only binding and actual GPU work are empty.
@@ -7441,6 +7575,8 @@ impl State {
         const INDEXED: u32 = 1;
         const DISPATCH: u32 = 2;
         const MESH: u32 = 10;
+        #[cfg(all(windows, feature = "diagnostics"))]
+        let mut census_timer = crate::indirect_census::Timer::start();
         #[cfg(feature = "diagnostics")]
         let why = |what: &str| {
             crate::flashrec::left_out(list.list.as_raw() as usize, || format!("indirect {kind}: {what}"));
@@ -7455,6 +7591,8 @@ impl State {
             crate::pipeline::note_drop(self.pipeline as This);
             return false;
         };
+        #[cfg(all(windows, feature = "diagnostics"))]
+        census_timer.pipeline(p);
         // Indirect rectangles (the title's tiled lighting, 256
         // indirect draws a frame, makes their corners from the vertex
         // number) are completed by the pipeline's geometry stage: the
@@ -7739,6 +7877,23 @@ impl State {
             }
         };
         #[cfg(all(windows, feature = "diagnostics"))]
+        crate::indirect_census::arguments(list, p, &args, kind, stride, max, arguments, run, indirect_path == " [indirect raw]");
+        #[cfg(all(windows, feature = "diagnostics"))]
+        crate::indirect_census::event(list, p, &args, (kind, stride, max), arguments, run, counter.is_some(), split,
+            if from_batch { "batch" } else { indirect_path }, bounded.as_raw() as usize, at);
+        // With ray tracing off nothing hits, so the title's counts for these
+        // are zero groups: the execution is left out below. The binding stays:
+        // it makes the materials' descriptors here, on the translating
+        // threads, which the one thread of the pass over the heap makes
+        // otherwise, with the submission waiting for it (O92B: 43.1 to
+        // 41.5 FPS where the CPU is the limit).
+        let empty_resolve = p.rt_resolve && skip_rt_resolve(p, ResolveCall {
+            indirect: kind == DISPATCH, records: max, counted: count.is_some(), run: !run.is_empty(),
+            compute_list: list.list.compute(),
+        });
+        #[cfg(all(windows, feature = "diagnostics"))]
+        let census_bind = census_timer.part();
+        #[cfg(all(windows, feature = "diagnostics"))]
         let bind = crate::list::thin::long_ops::Span::begin("IndirectBind", false);
         let ran = match kind {
             DRAW | INDEXED => self.prepare_with(list, p, kind == INDEXED, false),
@@ -7748,6 +7903,8 @@ impl State {
         };
         #[cfg(all(windows, feature = "diagnostics"))]
         drop(bind);
+        #[cfg(all(windows, feature = "diagnostics"))]
+        census_timer.end(census_bind, 2);
         if !ran {
             why("prepare failed");
             return false;
@@ -7821,7 +7978,16 @@ impl State {
         };
         // SAFETY: the command signature matches the retained argument and
         // count ranges, which were prepared for indirect consumption.
-        unsafe { commands.ExecuteIndirect(signature, max, &bounded, at, count_buffer, count_at) };
+        #[cfg(all(windows, feature = "diagnostics"))]
+        let census_driver = census_timer.part();
+        // Left out, `title_commands` has still recorded the pending barriers
+        // and noted the accesses, and all that follows an execution is done.
+        if !empty_resolve {
+            // SAFETY: as above.
+            unsafe { commands.ExecuteIndirect(signature, max, &bounded, at, count_buffer, count_at) };
+        }
+        #[cfg(all(windows, feature = "diagnostics"))]
+        census_timer.end(census_driver, 3);
         #[cfg(feature = "diagnostics")]
         if let Some(capture) = ray_capture {
             capture.finish(list);
@@ -7892,6 +8058,115 @@ fn zero_operation_mode() -> Option<bool> {
             _ => None,
         }
     })
+}
+
+/// Whether a compute pipeline is the title's `CS_RaytracingResolve`, and no
+/// part of the stand-ins for the indirect light or the light probe.
+pub(crate) fn rt_resolve_program(stages: &[crate::pipeline::host::Stage]) -> bool {
+    let [stage] = stages else { return false };
+    stage.shader.program_name() == RT_RESOLVE && stage.shader.ambient.is_none() && stage.shader.probe.is_none()
+}
+
+const RT_RESOLVE: &str = "CS_RaytracingResolve";
+
+/// What an execution of the resolve asks.
+#[derive(Clone, Copy)]
+struct ResolveCall {
+    indirect: bool,
+    records: u32,
+    counted: bool,
+    run: bool,
+    compute_list: bool,
+}
+
+/// Whether the settings allow leaving the resolves out: not refused with
+/// `0`, the structure builder off and a preset without ray tracing.
+fn rt_resolve_skip_allowed(set: Option<&str>, builder: bool, preset: Option<&str>) -> bool {
+    set.is_none_or(|v| v.trim() != "0")
+        && !builder
+        && preset.is_some_and(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "nort" | "no_rt" | "minimal" | "3" | "nort-native60"))
+}
+
+/// One record of a dispatch on a drawing list, without a count buffer.
+fn rt_resolve_call_skipped(allowed: bool, compute: bool, call: ResolveCall) -> bool {
+    allowed && compute && call.indirect && call.records == 1 && !call.counted && !call.run && !call.compute_list
+}
+
+/// `VICTORY_SKIP_RT_RESOLVE` (on; `0` runs them): with ray tracing off, the
+/// title still records one indirect `CS_RaytracingResolve` per material
+/// program, some 900 a frame, each with zero groups (10.9 million read back
+/// in five scenes, O92). They are bound and accounted for; only the
+/// execution is not recorded (35.6 to 37.0 FPS standing at the gas station,
+/// O92C).
+fn skip_rt_resolve(p: &HostPipeline, call: ResolveCall) -> bool {
+    static ALLOWED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    let allowed = *ALLOWED.get_or_init(|| {
+        let allowed = rt_resolve_skip_allowed(
+            victory_core::env::var("VICTORY_SKIP_RT_RESOLVE").ok().as_deref(),
+            crate::memory::rt_enabled(),
+            victory_core::env::var("VICTORY_RT_PRESET").ok().as_deref(),
+        );
+        tracing::info!(target: "victory::passes", allowed, "empty ray resolves left out (VICTORY_SKIP_RT_RESOLVE)");
+        allowed
+    });
+    let skip = rt_resolve_call_skipped(allowed, p.compute && p.rt_resolve, call);
+    #[cfg(feature = "diagnostics")]
+    RT_RESOLVE_COUNTS[usize::from(skip)].fetch_add(1, Ordering::Relaxed);
+    skip
+}
+
+/// Resolves run and left out.
+#[cfg(feature = "diagnostics")]
+static RT_RESOLVE_COUNTS: [AtomicU64; 2] = [const { AtomicU64::new(0) }; 2];
+
+#[cfg(feature = "diagnostics")]
+pub(crate) fn report_rt_resolve(frames: f64) {
+    let [ran, skipped] = RT_RESOLVE_COUNTS.each_ref().map(|count| count.swap(0, Ordering::Relaxed));
+    if ran + skipped != 0 {
+        tracing::info!(target: "victory::passes", frames, ran, skipped, "CS_RaytracingResolve indirect executions");
+    }
+}
+
+#[cfg(test)]
+mod rt_resolve_tests {
+    use super::*;
+
+    const CALL: ResolveCall = ResolveCall { indirect: true, records: 1, counted: false, run: false, compute_list: false };
+
+    #[test]
+    fn rt_resolves_are_left_out_unless_refused_only_with_ray_tracing_off() {
+        for preset in ["nort", "nort-native60", " NORT ", "3"] {
+            for set in [None, Some("1")] {
+                assert!(rt_resolve_skip_allowed(set, false, Some(preset)), "{set:?} {preset}");
+                assert!(!rt_resolve_skip_allowed(set, true, Some(preset)), "{set:?} {preset}: the builder runs");
+            }
+            for set in [Some("0"), Some(" 0 ")] {
+                assert!(!rt_resolve_skip_allowed(set, false, Some(preset)), "{set:?}");
+            }
+        }
+        for preset in [None, Some("stock"), Some("balanced"), Some("performance"), Some("nort-performance"), Some("1")] {
+            for set in [None, Some("1")] {
+                assert!(!rt_resolve_skip_allowed(set, false, preset), "{set:?} {preset:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn rt_resolves_run_if_any_condition_fails() {
+        assert!(rt_resolve_call_skipped(true, true, CALL));
+        assert!(!rt_resolve_call_skipped(false, true, CALL));
+        assert!(!rt_resolve_call_skipped(true, false, CALL));
+        for call in [
+            ResolveCall { indirect: false, ..CALL },
+            ResolveCall { records: 0, ..CALL },
+            ResolveCall { records: 2, ..CALL },
+            ResolveCall { counted: true, ..CALL },
+            ResolveCall { run: true, ..CALL },
+            ResolveCall { compute_list: true, ..CALL },
+        ] {
+            assert!(!rt_resolve_call_skipped(true, true, call));
+        }
+    }
 }
 
 #[cfg(feature = "diagnostics")]

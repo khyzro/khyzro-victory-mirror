@@ -65,6 +65,8 @@ mod book;
 mod host;
 #[cfg(windows)]
 mod indirect;
+#[cfg(all(windows, feature = "diagnostics"))]
+mod indirect_census;
 #[cfg(windows)]
 mod inplace;
 #[cfg(windows)]

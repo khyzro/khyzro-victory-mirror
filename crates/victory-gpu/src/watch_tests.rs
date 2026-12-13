@@ -141,7 +141,7 @@ mod tests {
         let note = {
             let mut j = journal_mut();
             let now = next_asking();
-            j.notes.note(at(3) / PAGE, WHOLE, now);
+            j.note(at(3) / PAGE, WHOLE, now);
             now
         };
         assert!(!known(1, 4, ranged) && known(1, 4, note));

@@ -433,6 +433,9 @@ pub(crate) struct HostPipeline {
     pub(crate) buffer_uav_inventory: Option<Vec<Arc<victory_shader::emit::buffer_uav::Inventory>>>,
     pub(crate) is_bake: bool,
     pub(crate) has_probe: bool,
+    /// The title's `CS_RaytracingResolve`, which runs once per material
+    /// program on the rays that hit it (`VICTORY_SKIP_RT_RESOLVE`).
+    pub(crate) rt_resolve: bool,
     pub(crate) needs_view_heap: bool,
     pub(crate) is_ui_composite: bool,
     pub(crate) mesh_split: u32,
@@ -748,6 +751,7 @@ impl HostPipeline {
                 mesh: false,
                 pso,
                 root,
+                rt_resolve: crate::draw::rt_resolve_program(&bound),
                 stages: bound,
                 name: format!("{shaders:?}"),
                 slots: 0,
@@ -878,6 +882,7 @@ impl HostPipeline {
                 mesh: true,
                 pso,
                 root,
+                rt_resolve: false,
                 stages: bound,
                 name: format!("{shaders:?}"),
                 slots: 0,
@@ -1065,6 +1070,7 @@ impl HostPipeline {
             mesh: false,
             pso,
             root,
+            rt_resolve: false,
             stages: bound,
             name: format!("{shaders:?}"),
             slots: g.slots(),

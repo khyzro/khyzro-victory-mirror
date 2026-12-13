@@ -2122,10 +2122,56 @@ pub(crate) fn make_waiting_of(made: Vec<usize>) {
     }
 }
 
+/// `VICTORY_DESC_DELAY_NS=<ns>` (test only, unset: nothing): spins that long
+/// in every [`record`], to measure how much the frame depends on the time the
+/// title's threads spend making descriptors (O87 sensitivity test). `0` only
+/// counts. Every 600 frames a thread logs its calls and spun time a frame.
+#[inline]
+fn record_delay() {
+    static NS: std::sync::OnceLock<Option<u64>> = std::sync::OnceLock::new();
+    if let Some(ns) = *NS.get_or_init(|| victory_core::env::var("VICTORY_DESC_DELAY_NS").ok().and_then(|v| v.trim().parse().ok())) {
+        record_spin(ns);
+    }
+}
+
+#[cold]
+#[inline(never)]
+fn record_spin(ns: u64) {
+    thread_local! {
+        /// Calls, nanoseconds spun, the frame of the last line.
+        static SPUN: std::cell::Cell<(u64, u64, u64)> = const { std::cell::Cell::new((0, 0, u64::MAX)) };
+    }
+    let mut took = 0;
+    if ns != 0 {
+        let began = std::time::Instant::now();
+        while took < ns {
+            std::hint::spin_loop();
+            took = began.elapsed().as_nanos() as u64;
+        }
+    }
+    let (calls, spun, since) = SPUN.get();
+    let (calls, spun, frame) = (calls + 1, spun + took, crate::frame::current());
+    if since == u64::MAX {
+        SPUN.set((calls, spun, frame));
+    } else if frame.saturating_sub(since) >= 600 {
+        let frames = (frame - since) as f64;
+        tracing::info!(
+            ns,
+            calls_per_frame = calls as f64 / frames,
+            spun_ms_per_frame = spun as f64 / 1e6 / frames,
+            "descriptor records of a thread (VICTORY_DESC_DELAY_NS)"
+        );
+        SPUN.set((0, 0, frame));
+    } else {
+        SPUN.set((calls, spun, since));
+    }
+}
+
 fn record(handle: u64, view: View) {
     if handle == 0 {
         return;
     }
+    record_delay();
     let [i, generation] = words_for(view);
     // SAFETY: the handle is a descriptor slot, at least 16 bytes.
     unsafe { (handle as *mut [u32; 3]).write_unaligned([VIEW_TAG, i, generation]) };

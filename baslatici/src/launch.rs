@@ -12,6 +12,7 @@ use crate::env_keys::{self, canonical, legacy};
 use crate::launch_defaults::{DEFAULTS, FORWARDED, PLAIN_PROFILE_SETTINGS};
 use crate::profiles::{PROFILE_KEYS, Profile, Runner};
 use crate::setup;
+use crate::supersample;
 
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
@@ -181,6 +182,22 @@ impl Session {
             || profile != Profile::Native1440p60
         {
             environment.remove(canonical("VICTORY_NATIVE60_CASCADE_1024"));
+        }
+        // FSR sets its own scene size from the output: left alone with it.
+        let setting = |key| {
+            environment
+                .get(canonical(key))
+                .map(|value| value.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        };
+        if matches!(setting("VICTORY_FSR_4K").as_str(), "" | "0")
+            && let Ok(scale) = setting("VICTORY_RENDER_SCALE").trim().parse::<f64>()
+            && scale > 1.0
+        {
+            if let Some(size) = supersample::larger_output(&setting("VICTORY_OUTPUT"), &scale.to_string()) {
+                environment.insert(canonical("VICTORY_OUTPUT").into(), size.into());
+            }
+            environment.insert(canonical("VICTORY_RENDER_SCALE").into(), "1.0".into());
         }
         let quality = match profile {
             Profile::Default => &[][..],
@@ -407,6 +424,34 @@ mod tests {
             assert_eq!(value(key), Some(expected.as_ref()), "{key}");
         }
         assert!(value("VICTORY_LOD_SCALE").is_none(), "LOD stays at game default");
+        Ok(())
+    }
+
+    #[test]
+    fn a_scale_above_one_is_sent_as_a_larger_output_without_fsr() -> io::Result<()> {
+        let root = log_directory(&env::temp_dir(), "khyzro-supersample-test")?;
+        let runner = root.join("victory.exe");
+        fs::write(&runner, [])?;
+        let runtime = Runtime::load(&root);
+        let sent = |profile, settings: [(&str, &str); 3]| -> io::Result<(OsString, OsString)> {
+            let selected = settings.map(|(key, value)| (canonical(key).into(), value.into())).into();
+            let session = Session::new(&root, Runner::Player, profile, root.clone(), &runtime, &selected)?;
+            let value = |key| session.environment.get(canonical(key)).cloned().unwrap_or_default();
+            Ok((value("VICTORY_OUTPUT"), value("VICTORY_RENDER_SCALE")))
+        };
+        let settings = |scale, fsr| {
+            [("VICTORY_OUTPUT", "2560x1440"), ("VICTORY_RENDER_SCALE", scale), ("VICTORY_FSR_4K", fsr)]
+        };
+        let larger = sent(Profile::Default, settings("1.5", "0"))?;
+        let same = sent(Profile::Default, settings("0.75", "0"))?;
+        let fsr = sent(Profile::Default, settings("1.5", "quality"))?;
+        let fixed = sent(Profile::Native1440p60, settings("1.5", "0"))?;
+        fs::remove_file(runner)?;
+        fs::remove_dir(&root)?;
+        assert_eq!(larger, ("3840x2160".into(), "1.0".into()));
+        assert_eq!(same, ("2560x1440".into(), "0.75".into()));
+        assert_eq!(fsr.0, OsString::from("2560x1440"));
+        assert_eq!(fixed, ("2560x1440".into(), "1.0".into()));
         Ok(())
     }
 

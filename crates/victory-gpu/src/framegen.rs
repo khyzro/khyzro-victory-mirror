@@ -89,6 +89,9 @@ mod ffi {
     pub const SWAPCHAIN_DX12_VERSION: u32 = 4 << 22;
 
     // Creation flags of frame generation (bits 1 to 4 are the upscaler's).
+    /// `FFX_FRAMEGENERATION_ENABLE_ASYNC_WORKLOAD_SUPPORT`: the context may
+    /// run generation on async compute when a configuration allows it.
+    pub const ASYNC_WORKLOAD_SUPPORT: u32 = 1 << 0;
     pub const DISPLAY_RESOLUTION_MOTION_VECTORS: u32 = 1 << 1;
     pub const MOTION_VECTORS_JITTER_CANCELLATION: u32 = 1 << 2;
     pub const DEPTH_INVERTED: u32 = 1 << 3;
@@ -103,6 +106,9 @@ mod ffi {
     pub const TEXTURE_2D: u32 = 2;
     pub const USAGE_RENDER_TARGET: u32 = 1;
     pub const STATE_PIXEL_COMPUTE_READ: u32 = 0x4 | 0x8;
+    /// `FFX_API_RESOURCE_STATE_COMPUTE_READ`: the only read state a compute
+    /// queue may name, which async generation runs on.
+    pub const STATE_COMPUTE_READ: u32 = 0x4;
 
     #[repr(C)]
     #[derive(Clone, Copy)]
@@ -584,7 +590,10 @@ fn create_flags(upscaler: u32, format: DXGI_FORMAT) -> u32 {
     } else {
         0
     };
-    (upscaler & shared) | hdr
+    // Made able to run on async compute, so that `live::FRAMEGEN_ASYNC`
+    // (`KHYZRO_FSR_FRAMEGEN_ASYNC`, default on) moves generation off the
+    // drawing queue onto FFX's async compute queue; `=0` runs in line.
+    (upscaler & shared) | hdr | ffi::ASYNC_WORKLOAD_SUPPORT
 }
 
 /// What a frame generation context is made for.
@@ -893,7 +902,7 @@ fn prepare_v2(api: &Api, generator: &mut Generator, mut v1: ffi::Prepare) -> u32
 
 fn create_generator(api: &Api, key: Key) -> Result<Generator, u32> {
     let device = crate::host::host().ok_or(ffi::NO_PROVIDER)?.device.clone();
-    let attempt = |with_version: bool| -> Result<Generator, u32> {
+    let attempt = |with_version: bool, flags: u32| -> Result<Generator, u32> {
         let mut version = ffi::Version {
             header: ffi::Header::new(ffi::CREATE_FRAMEGENERATION_VERSION),
             version: ffi::FRAMEGENERATION_VERSION,
@@ -908,7 +917,7 @@ fn create_generator(api: &Api, key: Key) -> Result<Generator, u32> {
         };
         let mut create = ffi::CreateFrameGeneration {
             header: ffi::Header::new(ffi::CREATE_FRAMEGENERATION),
-            flags: key.flags,
+            flags,
             display_size: [key.display.0, key.display.1],
             max_render_size: key.max_render,
             back_buffer_format: key.format,
@@ -932,13 +941,26 @@ fn create_generator(api: &Api, key: Key) -> Result<Generator, u32> {
         }
         Ok(Generator { handle, key })
     };
-    let made = attempt(true).or_else(|code| {
-        tracing::info!(
-            code,
-            "FidelityFX: frame generation refused its version description; asked again without"
-        );
-        attempt(false)
-    })?;
+    let made = attempt(true, key.flags)
+        .or_else(|code| {
+            tracing::info!(
+                code,
+                "FidelityFX: frame generation refused its version description; asked again without"
+            );
+            attempt(false, key.flags)
+        })
+        .or_else(|code| {
+            let no_async = key.flags & !ffi::ASYNC_WORKLOAD_SUPPORT;
+            if no_async != key.flags {
+                tracing::warn!(
+                    code,
+                    "FidelityFX: frame generation refused async workload support; asked again inline"
+                );
+                attempt(false, no_async)
+            } else {
+                Err(code)
+            }
+        })?;
     tracing::info!(
         display = ?key.display,
         max_render = ?key.max_render,
@@ -973,6 +995,21 @@ fn quiet(api: &Api, swap_chain: usize, generator: &mut Generator) {
 /// `VICTORY_FRAMEGEN_DEBUG=1`: FFX's own debug view over each generated frame
 /// (its motion vectors, what it holds for uncovered, the pictures it makes the
 /// frame of) and marks where its history began anew.
+fn ffx_pixel_state() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| {
+        ["KHYZRO_FSR_UI_STATE", "VICTORY_FSR_UI_STATE"]
+            .iter()
+            .find_map(|k| victory_core::env::var_os(k))
+            .is_some_and(|v| v == "pixel")
+    })
+}
+
+/// [`Swap::ffx_state`] as FFX names it.
+fn ffx_api_state() -> u32 {
+    if ffx_pixel_state() { ffi::STATE_PIXEL_COMPUTE_READ } else { ffi::STATE_COMPUTE_READ }
+}
+
 fn debug_flags() -> u32 {
     const RESET_INDICATORS: u32 = 1 << 1;
     const DEBUG_VIEW: u32 = 1 << 2;
@@ -999,7 +1036,7 @@ fn configuration(
         generate: Some(generate),
         generate_context: context,
         enabled,
-        allow_async: false,
+        allow_async: crate::live::FRAMEGEN_ASYNC.get(),
         hudless: Resource::EMPTY,
         flags: debug_flags(),
         only_generated: false,
@@ -1190,6 +1227,15 @@ impl Swap {
             | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE.0,
     );
 
+    /// The state FFX's overlay and HUD-less textures are kept in between
+    /// frames and given to FFX in: compute read only. With async workloads
+    /// FFX reads them on a compute queue, where a barrier naming the pixel
+    /// shader state is an invalid call (device removed, 0x887A0001).
+    /// `KHYZRO_FSR_UI_STATE=pixel` puts back the old pixel+compute state.
+    pub(crate) fn ffx_state() -> D3D12_RESOURCE_STATES {
+        if ffx_pixel_state() { Self::OVERLAY_STATE } else { D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE }
+    }
+
     /// Has the overlay drawn (`draw`, if `showing`) into a texture of its
     /// own, cleared, in [`Self::OVERLAY_STATE`], and gives it to the swap
     /// chain to lay over every presented frame; nothing drawn, none.
@@ -1220,7 +1266,7 @@ impl Swap {
                     0,
                     ffi::USAGE_RENDER_TARGET,
                 ],
-                state: ffi::STATE_PIXEL_COMPUTE_READ,
+                state: ffx_api_state(),
             },
             _ => Resource::EMPTY,
         };
@@ -1299,7 +1345,7 @@ impl Swap {
                 &heap,
                 D3D12_HEAP_FLAG_NONE,
                 &desc,
-                Self::OVERLAY_STATE,
+                Self::ffx_state(),
                 None,
                 &mut texture,
             )
@@ -1507,7 +1553,7 @@ impl Swap {
             .as_ref()
             .is_none_or(|(_, s, f)| (*s, *f) != (buffer, format))
         {
-            self.hudless_full = texture(&host.device, buffer, format, Self::OVERLAY_STATE, true)
+            self.hudless_full = texture(&host.device, buffer, format, Self::ffx_state(), true)
                 .map(|t| (t, buffer, format));
         }
         let Some((full, ..)) = &self.hudless_full else {
@@ -1515,7 +1561,7 @@ impl Swap {
         };
         list.keep(&title);
         list.keep(full);
-        let read = Self::OVERLAY_STATE;
+        let read = Self::ffx_state();
         let l = &list.list;
         // SAFETY: an open list; our two textures, the title's copy kept in
         // the common state between uses and ours in `read`.
@@ -1583,7 +1629,7 @@ impl Swap {
         Resource {
             resource: full.as_raw(),
             description: [ffi::TEXTURE_2D, ffx_format, buffer.0, buffer.1, 1, 1, 0, 0],
-            state: ffi::STATE_PIXEL_COMPUTE_READ,
+            state: ffx_api_state(),
         }
     }
 
@@ -1914,15 +1960,15 @@ mod tests {
         // motion vectors at display resolution.
         assert_eq!(
             create_flags(0x29, DXGI_FORMAT_R8G8B8A8_UNORM),
-            ffi::DEPTH_INVERTED
+            ffi::DEPTH_INVERTED | ffi::ASYNC_WORKLOAD_SUPPORT
         );
         assert_eq!(
             create_flags(0x2b, DXGI_FORMAT_R10G10B10A2_UNORM),
-            ffi::DEPTH_INVERTED | ffi::DISPLAY_RESOLUTION_MOTION_VECTORS
+            ffi::DEPTH_INVERTED | ffi::DISPLAY_RESOLUTION_MOTION_VECTORS | ffi::ASYNC_WORKLOAD_SUPPORT
         );
         assert_eq!(
             create_flags(0x14, DXGI_FORMAT_R16G16B16A16_FLOAT),
-            ffi::DEPTH_INFINITE | ffi::MOTION_VECTORS_JITTER_CANCELLATION | ffi::HIGH_DYNAMIC_RANGE
+            ffi::DEPTH_INFINITE | ffi::MOTION_VECTORS_JITTER_CANCELLATION | ffi::HIGH_DYNAMIC_RANGE | ffi::ASYNC_WORKLOAD_SUPPORT
         );
         assert_eq!(surface_format(DXGI_FORMAT_R8G8B8A8_UNORM), Some(10));
         assert_eq!(surface_format(DXGI_FORMAT_B8G8R8A8_UNORM), Some(14));

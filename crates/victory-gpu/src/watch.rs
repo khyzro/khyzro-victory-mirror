@@ -376,11 +376,6 @@ impl Notes {
         Notes([const { RwLock::new(Shard::new()) }; SHARDS])
     }
 
-    /// The part of `page`, with the journal held alone.
-    fn shard_mut(&mut self, page: usize) -> &mut Shard {
-        self.0[shard_of(page)].get_mut().unwrap_or_else(|e| e.into_inner())
-    }
-
     /// A part to read, the journal held shared or alone.
     fn read(&self, shard: usize) -> std::sync::RwLockReadGuard<'_, Shard> {
         if let Ok(s) = self.0[shard].try_read() {
@@ -390,11 +385,6 @@ impl Notes {
         let s = self.0[shard].read().unwrap_or_else(|e| e.into_inner());
         port7_waited(P7_PART_WAITS, began);
         s
-    }
-
-    /// See [`Shard::note`]; the journal held alone.
-    fn note(&mut self, page: usize, parts: u16, now: u64) -> u64 {
-        self.shard_mut(page).note(page, parts, now)
     }
 
     /// See [`Shard::parts_since`].
@@ -462,6 +452,24 @@ impl Notes {
             }
         }
         held
+    }
+
+    /// Take every required shard without waiting. A failed attempt releases
+    /// the acquired shards and returns the busy index.
+    fn try_hold_writes(&self, shards: u64) -> Result<Held<'_>, usize> {
+        let mut held = Held { shards, read: Vec::new(), write: Vec::new() };
+        let mut remaining = shards;
+        while remaining != 0 {
+            let shard = remaining.trailing_zeros() as usize;
+            remaining &= remaining - 1;
+            let guard = match self.0[shard].try_write() {
+                Ok(guard) => guard,
+                Err(std::sync::TryLockError::Poisoned(error)) => error.into_inner(),
+                Err(std::sync::TryLockError::WouldBlock) => return Err(shard),
+            };
+            held.write.push(guard);
+        }
+        Ok(held)
     }
 }
 
@@ -632,7 +640,7 @@ pub(crate) fn track(start: usize, len: usize, views: bool) -> Option<Tracked> {
 struct Journal {
     /// Per page, the asking that last found it written, and its parts'
     /// ([`Shard`]).
-    notes: Notes,
+    notes: std::sync::Arc<Notes>,
     /// Page ranges asked ahead for a submission's refreshes ([`ask_ahead`])
     /// and the asking that did: `writes` answers for a range inside one
     /// from the journal, without another kernel call.
@@ -650,12 +658,66 @@ struct Journal {
 /// one lock for all of it those threads ran one at a time: 22 of 96 looks at
 /// the submitting thread, and one in six of those at the six threads beside
 /// it, found it waiting for that lock (run pooloff1).
-static JOURNAL: RwLock<Journal> = RwLock::new(Journal {
-    notes: Notes::new(),
-    ahead: Ahead::new(),
-    ahead_asked: 0,
-    kept: false,
+static JOURNAL: std::sync::LazyLock<RwLock<Journal>> = std::sync::LazyLock::new(|| {
+    RwLock::new(Journal {
+        notes: std::sync::Arc::new(Notes::new()),
+        ahead: Ahead::new(),
+        ahead_asked: 0,
+        kept: false,
+    })
 });
+
+impl Journal {
+    /// A waiter holds a reference to the notes only while waiting for a
+    /// shard. It releases that shard before reacquiring the journal.
+    fn update_shard<T>(&mut self, shard: usize, update: impl FnOnce(&mut Shard) -> T) -> T {
+        if let Some(notes) = std::sync::Arc::get_mut(&mut self.notes) {
+            return update(notes.0[shard].get_mut().unwrap_or_else(|e| e.into_inner()));
+        }
+        let mut guard = self.notes.0[shard].write().unwrap_or_else(|e| e.into_inner());
+        update(&mut guard)
+    }
+
+    fn note(&mut self, page: usize, parts: u16, now: u64) -> u64 {
+        self.update_shard(shard_of(page), |shard| shard.note(page, parts, now))
+    }
+}
+
+fn landed_wait_outside_journal() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| {
+        let enabled = victory_core::env::var_os("KHYZRO_LANDED_WAIT_OUTSIDE_JOURNAL")
+            .is_none_or(|value| value == "1");
+        if enabled {
+            tracing::info!("streaming note shard waits release the journal");
+        }
+        enabled
+    })
+}
+
+fn with_landed_notes<T>(shards: u64, publish: impl FnOnce(&mut Held<'_>) -> T) -> T {
+    if !landed_wait_outside_journal() {
+        let journal = journal();
+        return publish(&mut journal.notes.hold(shards, true));
+    }
+    loop {
+        let journal = journal();
+        let shard = match journal.notes.try_hold_writes(shards) {
+            Ok(mut held) => return publish(&mut held),
+            Err(shard) => shard,
+        };
+        let notes = journal.notes.clone();
+        drop(journal);
+
+        let mut waiting = crate::timeline::span("watch: landed shard wait outside journal");
+        waiting.args(shard as u64, std::ptr::from_ref(&notes.0[shard]) as u64);
+        let began = std::time::Instant::now();
+        // Release the shard before retrying the journal, preserving the
+        // journal-before-shard lock order for publication.
+        drop(notes.0[shard].write().unwrap_or_else(|e| e.into_inner()));
+        port7_waited(P7_PART_WAITS, began);
+    }
+}
 
 /// The page ranges of [`Journal::ahead`], by their starts, and for each the
 /// furthest end of it and those before it: whether one holds a range is
@@ -1356,7 +1418,7 @@ pub(crate) fn ask_ahead(ranges: &[(usize, usize)]) {
     j.ahead.set(asked);
     let now = j.ahead_asked;
     for (page, parts) in written {
-        j.notes.note(page, parts, now);
+        j.note(page, parts, now);
     }
 }
 
@@ -1616,7 +1678,7 @@ fn ask_once_held(pieces: &[(usize, usize)], runs: &[SubmissionRun]) {
     let now = next_asking();
     j.ahead_asked = now;
     for (page, parts) in written {
-        j.notes.note(page, parts, now);
+        j.note(page, parts, now);
     }
     j.kept = !ahead.is_empty();
     j.ahead.set(ahead);
@@ -1667,7 +1729,7 @@ fn ask_rest(ranges: &[(usize, usize)], held: bool) {
     let now = next_asking();
     j.ahead_asked = now;
     for (page, parts) in written {
-        j.notes.note(page, parts, now);
+        j.note(page, parts, now);
     }
     j.kept = !ahead.is_empty();
     j.ahead.set(ahead);
@@ -1786,11 +1848,11 @@ pub(crate) fn wrote(at: usize, len: usize) {
     // until the next asking copy the pages again.
     j.ahead_asked = now;
     for page in at / PAGE..at.saturating_add(len).div_ceil(PAGE) {
-        j.notes.note(page, WHOLE, now);
+        j.note(page, WHOLE, now);
     }
     for (_, others) in elsewhere(at, len) {
         for other in others {
-            j.notes.note(other / PAGE, WHOLE, now);
+            j.note(other / PAGE, WHOLE, now);
         }
     }
 }
@@ -2131,7 +2193,7 @@ pub(crate) fn ask_early_ranges(ranges: &[(usize, usize)], stop: &std::sync::atom
             let mut j = journal_mut();
             asked_at = next_asking();
             for (page, parts) in written {
-                j.notes.note(page, parts, asked_at);
+                j.note(page, parts, asked_at);
             }
         }
     }
@@ -2208,7 +2270,7 @@ pub(crate) fn install_early_and_ask(
         let all_covered = merge_page_ranges(all_covered);
         let now = next_asking();
         for (page, parts) in extra_written {
-            j.notes.note(page, parts, now);
+            j.note(page, parts, now);
         }
         j.ahead_asked = now;
         j.kept = !all_covered.is_empty();
@@ -2223,7 +2285,7 @@ pub(crate) fn install_early_and_ask(
     let mut j = journal_mut();
     let now = next_asking();
     for (page, parts) in extra_written {
-        j.notes.note(page, parts, now);
+        j.note(page, parts, now);
     }
     j.ahead_asked = now;
     j.kept = !all_covered.is_empty();
@@ -2446,7 +2508,7 @@ fn writes_of_views(start: usize, end: usize, guarded: bool) -> Option<(u64, Vec<
         let mut j = journal_mut();
         let now = next_asking();
         for &(page, parts) in &pages {
-            j.notes.note(page, parts, now);
+            j.note(page, parts, now);
         }
         (now, j.notes.range(first, last))
     });
@@ -4485,26 +4547,27 @@ pub(crate) fn landed_beside(pages: &[usize], spans: &[(usize, usize)]) -> (u64, 
         let others = || elsewhere.iter().flat_map(|(_, others)| others.iter().map(|other| other / PAGE));
         if port_journal() {
             // Renderer port #7: shared, the parts of its pages held.
-            let j = journal();
-            let mut held = j.notes.hold(shards_of_pages(blocks.iter().map(|b| b.0).chain(others())), true);
-            let now = next_asking();
-            noted = now;
-            for (block, parts) in blocks {
-                before.push((block, held.note(block, parts, now)));
-            }
-            for other in others() {
-                held.note(other, WHOLE, now);
-            }
-            port7_count(P7_SHARED_NOTES, 1);
+            let shards = shards_of_pages(blocks.iter().map(|b| b.0).chain(others()));
+            noted = with_landed_notes(shards, |held| {
+                let now = next_asking();
+                for (block, parts) in blocks {
+                    before.push((block, held.note(block, parts, now)));
+                }
+                for other in others() {
+                    held.note(other, WHOLE, now);
+                }
+                port7_count(P7_SHARED_NOTES, 1);
+                now
+            });
         } else {
             let mut j = journal_mut();
             let now = next_asking();
             noted = now;
             for (block, parts) in blocks {
-                before.push((block, j.notes.note(block, parts, now)));
+                before.push((block, j.note(block, parts, now)));
             }
             for other in others() {
-                j.notes.note(other, WHOLE, now);
+                j.note(other, WHOLE, now);
             }
         }
     }
@@ -7053,10 +7116,11 @@ pub fn title_memory_release_done(at: usize, end: usize) {
         if shards_of(first, last) & (1u64 << shard) == 0 {
             continue;
         }
-        let part = journal.notes.0[shard].get_mut().unwrap_or_else(|e| e.into_inner());
-        for (page, _) in part.written.extract_if(first..last, |_, _| true) {
-            part.parts.remove(&page);
-        }
+        journal.update_shard(shard, |part| {
+            for (page, _) in part.written.extract_if(first..last, |_, _| true) {
+                part.parts.remove(&page);
+            }
+        });
     }
 }
 

@@ -1045,7 +1045,7 @@ impl Host {
                         let showing = panel.showing();
                         fg.overlay(&self.device, buffer_size, format, showing, |ui| {
                             copy.keep(ui);
-                            let held = crate::framegen::Swap::OVERLAY_STATE;
+                            let held = crate::framegen::Swap::ffx_state();
                             panel.draw_onto(self, panel_slot, copy, ui, buffer_size, format, held, true)
                         });
                     }
